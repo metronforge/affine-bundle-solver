@@ -66,7 +66,10 @@ The 8,335-check orbit battery reports no hard failure under its stated criteria.
 \section{Introduction}
 A solver for a general linear equality system must distinguish several logically different outcomes. The system may be inconsistent; it may be consistent with a unique solution; it may be consistent with infinitely many solutions; and, in finite precision, the data may lie too close to a numerical-rank transition to justify a stable binary decision. These outcomes are often inferred only after a factorization has already been selected. Here the constraint object and its semantics are primary, and numerical work is acquired only when the current state shows that it is needed.
 
-The state used throughout this paper is an affine bundle. At the exact level it is a subspace together with the right-hand-side functional carried by that subspace. Its canonical coordinates encode the same information as the current affine solution set, but in a form that supports exact insertion, compatibility tests, and minimum-norm selection. This viewpoint overlaps classical pseudoinverse updates, affine projections, row-space methods, and recursive least-squares ideas \citep{Greville1960,BenIsraelGreville2003,Plesnik2007}; those ingredients are not claimed as new.
+The software name Affine-Bundle Solver (ABS) shares its initials with the
+Abaffy--Broyden--Spedicato (ABS) family of methods. We call the software
+the solver and reserve the term ABS family for the classical methods.
+The solver represents its state as an affine bundle. At the exact level it is a subspace together with the right-hand-side functional carried by that subspace. Its canonical coordinates encode the same information as the current affine solution set, but in a form that supports exact insertion, compatibility tests, and minimum-norm selection. This viewpoint overlaps classical pseudoinverse updates, affine projections, row-space methods, and recursive least-squares ideas \citep{Greville1960,BenIsraelGreville2003,Plesnik2007}; those ingredients are not claimed as new.
 
 The computational question is whether the same state can avoid paying for a general rank-revealing factorization when the current geometry already makes the next decision cheap. Randomized numerical linear algebra provides compression and approximate subspace tests \citep{ClarksonWoodruff2013,NelsonNguyen2013,GowerRichtarik2015}; communication-avoiding QR and low-synchronization Gram--Schmidt reorganize tall dense linear algebra around communication costs \citep{DemmelEtAl2008,CarsonLundMaOktay2024,CarsonMa2024}. The present solver draws on this landscape but is organized by affine-bundle semantics rather than by a single factorization.
 
@@ -74,7 +77,7 @@ A second question is logically separate: how can exact nearby-status statements 
 
 The contributions are deliberately narrow.
 \begin{enumerate}[label=(\roman*)]
-\item We give the canonical affine-bundle insertion calculus and separate exact row semantics from finite-precision status, epistemic certainty, supported rank interval, and fixed-solution quality.
+\item We express the Huang recurrence in canonical affine coordinates. The same state describes the numerical classifier's growth, dependence and contradiction decisions and motivates three independently checked nearby-system constructions on a common source-relative rowwise perturbation scale.
 \item We derive a route-independent nearby-status theorem based on three typed proof objects for exact uniqueness, exact nonuniqueness with consistency, and exact inconsistency. The verifier owns every reported radius, and the audit API attempts all three types to expose a router-independent status-proximity profile rather than a single router-selected number. For the left-null inconsistency object we also make the proof map equivariant under independent nonzero row scalings and evaluate its critical products in a common exponent frame, so certificate availability is not tied to the arbitrary stored amplitude of the witness.
 \item We isolate bundle-native tangent screening and an information-adaptive router combining guarded direct solves, canonical prefix bundles, exact growth, compressed evidence, held-out validation, and rank-aware fallback. We also give an a-posteriori provenance theorem that prevents rounded compressed rows from raising a deterministic source-rank lower bound unless their formation error, QR residual, orthogonality defect, and triangular conditioning jointly certify that promotion.
 \item We identify the safe parallelism rule: evidence attached to rows is independent while the bundle is fixed, whereas information growth changes the state and remains causal.
@@ -121,7 +124,7 @@ with \(\ell_{12}(r_1+r_2)=\ell_1(r_1)+\ell_2(r_2)\). The solution set is the int
 \[
 \Sol(\Bun_1\star\Bun_2)=\Sol(\Bun_1)\cap\Sol(\Bun_2).
 \]
-For a jointly compatible family (a common solution exists), $\star$ is commutative, associative and idempotent. Pairwise compatibility alone is insufficient. The equations $x=0$, $y=0$ and $x+y=1$ have pairwise intersections and no common solution. A reduction tree on arbitrary inputs must propagate an empty intersection as a contradiction. See \cref{sec:parallel} for the cost of tree reduction.
+For a jointly compatible family (a common solution exists), $\star$ is commutative, associative and idempotent. Pairwise compatibility alone is insufficient. The equations $x=0$, $y=0$ and $x+y=1$ have pairwise intersections and no common solution. A reduction tree on arbitrary inputs must propagate an empty intersection as an absorbing contradiction $\bot$, with $\bot\star\Bun=\Bun\star\bot=\bot$ at every subsequent merge. See \cref{sec:parallel} for the cost of tree reduction.
 
 \subsection{Canonical atomic insertion}
 Let the current bundle be \((P,x)\) and let \(a^Tz=\beta\) be an incoming row. Define
@@ -147,6 +150,20 @@ a^Tx^+=a^Tx+\frac{\rho}{\|g\|^2}a^Tg=a^Tx+\rho=\beta.
 \]
 The correction is orthogonal to the previous normal space and therefore preserves all earlier equalities. If \(g=0\), the coefficient row already belongs to the accepted normal space, so only the scalar compatibility residual remains.
 \end{proof}
+
+\paragraph{Correspondence with Huang insertion.}
+Put $H=I-P$. Since $H=H^T=H^2$, we have $g=Ha$ and
+$a^Tg=a^TH^THa=g^Tg$. For $g\ne0$, \cref{thm:atomic} gives
+\[
+ x^+=x-\frac{a^Tx-\beta}{a^Tg}\,g,\qquad
+ H^+=H-\frac{gg^T}{g^Tg}.
+\]
+Starting with $H_1=I$ and $x_1=0$, these are the Huang updates
+\citep{Huang1975,Spedicato2002}. The modified direction $H(Ha)$ equals
+$Ha$ in exact arithmetic. If $g=0$, no division is made. A zero residual
+$\rho$ leaves the state unchanged and a nonzero $\rho$ proves contradiction.
+The correspondence concerns the exact recurrence. It implies no identity of
+storage, floating-point trajectories, route selection or verification.
 
 Iterating \cref{thm:atomic} from \((P,x)=(0,0)\) yields the minimum-norm solution of every consistent finite system. At termination, \(\rank P=n\) implies uniqueness; \(\rank P<n\) implies infinitely many solutions; any dependent row with nonzero \(\rho\) proves inconsistency.
 
@@ -681,7 +698,7 @@ Therefore $d_{\rm uniq}(D)=0$. If $D$ is itself exactly infinite, then $d_{\rm i
 
 Proposition~\ref{prop:status-closures} shows that the earlier inconsistency effect is one side of a broader closure phenomenon. Assume here that $m\ge n$ and all augmented rows have positive norm. At a compatible full-column-rank tall point, the source already has $d_{\rm uniq}=0$ and also has $d_{\rm inc}=0$, while $d_{\rm inf}$ may remain positive because a rank loss is required. At a compatible point with $\rank A<n$, however, all three exact status-set distances vanish simultaneously. Thus even a hypothetically sharp three-coordinate profile cannot classify an exactly infinite tall system by proximity alone. Positive separation, when it occurs, is stratum dependent: it comes from a compatibility or rank condition that the source violates and that cannot be repaired by arbitrarily small perturbations while remaining on the relevant local rank stratum. We do not promote this observation to a global ``if and only if'' rule, because compatibility is not globally closed across rank-changing strata.
 
-A zero infimum need not be attained. The source attains zero for its own status, and a zero-cost change must preserve every row. A finite upper bound on one coordinate can be loose. For $A=(1,0)$ and $b=0$ uniqueness is impossible at this shape. For $A=(1,0)^T$ and $b=(1,0)^T$ the second row is frozen and a sufficiently small finite change preserves a nonzero first coefficient, hence consistency. When zero rows are removed, the dimension assumptions must use the number of active rows.
+A zero infimum need not be attained. The source attains zero for its own status, and a zero-cost change must preserve every row. A finite upper bound on one coordinate can be loose. For $A=(1,0)$ and $b=0$ uniqueness is impossible at this shape. For $A=(1,0)^T$ and $b=(1,0)^T$ the second row is frozen and a sufficiently small finite change preserves a nonzero first coefficient, hence consistency. More precisely, let $q=\#\{i:\|w_i\|_2>0\}$. Deleting frozen zero rows preserves the solution set and rank, and every finite-cost perturbation on the remaining rows extends by zeros at the same cost. For compatible data apply part (1) when $\rank A<q$, and part (2) when $q\ge n$ and $\rank A<n$. In the tall example $q=1$, so part (1) does not apply.
 
 If the checker accepts several proof objects, the audit API reports the profile
 \[
@@ -1071,6 +1088,13 @@ The focused battery ran 2,699 checks without a soundness failure. The original 2
 In the two-row example of \cref{sec:statuscert}, setting $M$ to the largest finite binary64 number made the old checker multiply zero by an overflowing norm and lose the invalid result in a norm computation. The corrected checker rejects unavailable intermediate bounds before taking a maximum. Five false acceptances on the earlier build became explicit refusals. These checks supply implementation evidence under the tested arithmetic environment.
 
 \section{Related work and novelty boundary}\label{sec:related}
+The closest exact insertion formula is Huang's direct method
+\citep{Huang1975}. In the basic ABS family, \citet[Sec.~3]{Spedicato2002}
+give the Huang choice $H_1=I$, $z_i=w_i=a_i$ and the modified projection
+$H_i(H_i a_i)$. Here $w_i$ denotes their update parameter. Taking the
+complement of our normal projector recovers their null-space
+projector on compatible prefixes.
+
 The exact affine-bundle state overlaps several classical viewpoints. Recursive pseudoinverse formulas and Greville updates produce minimum-norm solutions incrementally \citep{Greville1960,BenIsraelGreville2003}; orthogonal projection methods represent affine feasibility \citep{Plesnik2007}. Compatibility backward errors go back at least to Rigal--Gaches and Oettli--Prager \citep{RigalGaches1967,OettliPrager1964}. Rank determination under uncertainty and projector perturbation have substantial classical theory \citep{Manteuffel1981,Stewart1977}. These ingredients are not claimed as new.
 
 The nearby-status objects also have clear predecessors. Total least squares treats perturbations of the augmented data $[A\;b]$ and searches for a nearby compatible problem \citep{GolubVanLoan1980}; restoring rank and consistency by projection is classical \citep{VanDerSluisVeltkamp1979}. Right-null and left-null witnesses, distance-to-singularity constructions, and LU/QR/SVD factorizations are standard linear algebra. Verified numerical computation likewise has a long generator/checker tradition. Villard gives rigorous positive certificates for a computed QR factor with rounding errors included \citep{Villard2007}, while Dumas and Kaltofen develop independently verifiable certificates for linear-algebra properties including rank in an exact-algebra setting \citep{DumasKaltofen2014}. The general idea of an untrusted producer followed by an independent checker is therefore prior art. The narrower separation claimed here is not generator/checker architecture by itself, but one common real-perturbation contract covering all three exact equality-system classes---unique, infinite, and inconsistent---with the same source-level verifier semantics and a simultaneous status-proximity profile.
@@ -1106,7 +1130,7 @@ input, which is the intended division of trust rather than a coincidence.
 \end{enumerate}
 
 \section{Conclusion}
-The affine-bundle representation turns a general linear equality system into a stateful geometric problem: which normal directions are already known, which right-hand-side values are implied, and what new information does an incoming row contribute? The exact answers are encoded by $g=(I-P)a$ and $\rho=\beta-a^Tx$. The numerical router uses this state to acquire information adaptively rather than committing to one global factorization, and parallelizes evidence while serializing information-changing growth.
+The affine-bundle representation turns a general linear equality system into a stateful geometric problem: which normal directions are already known, which right-hand-side values are implied, and what new information does an incoming row contribute? The exact answers are encoded by $g=(I-P)a$ and $\rho=\beta-a^Tx$. Complementing $P$ recovers Huang's recurrence. The affine coordinates link numerical row decisions to the three nearby-system constructions, all evaluated with the same source-relative rowwise perturbation measure. The numerical router uses this state to acquire information adaptively rather than committing to one global factorization, and parallelizes evidence while serializing information-changing growth.
 
 The central semantic distinction is the separation of fast numerical classification from exact nearby-status certification. The router may use deterministic or randomized mechanisms and may remain unresolved near a rank transition. Certification does not attempt to prove every routing branch backward stable. Instead, untrusted generators attempt three typed objects, and a small independent checker reconstructs nearby exact systems: a full-column-rank compatible system for uniqueness, a compatible system with an explicit nonzero null direction for infinitely many solutions, or an inconsistent system with an explicit left-null contradiction. The checker computes every accepted radius itself and exports the three-coordinate profile without asking the router which type should be visible. Consequently, replacement of an internal sketch, factorization, or route does not alter the soundness theorem as long as accepted proof objects obey the same contract.
 
