@@ -75,3 +75,45 @@ row independently, including for zero optimum. The exact annihilation
 and checked primal residuals suffice to validate the result even without
 trusting the enumeration argument. This cubic reference is suitable for
 small tests. Use an optional external LP for general dimensions.
+
+## Results and recommendation
+
+Run `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 compare.py > /tmp/prefixes.csv`
+from this directory. The [recorded observations](prefixes.csv) use Python
+3.12 and SciPy 1.17 on Linux x86-64. The deterministic generator creates
+18 lines with 20 rows each. Six are clean, six have one corrupted
+observation and six have three. We compare every prefix of length 3
+through 20. Indices in both support columns start at zero.
+
+The reference uses integer triple comparisons and verifies both witnesses
+with exact fractions. It converts the two independently checked ratios
+to 34-digit decimals with rounding toward minus and plus infinity,
+respectively. Only those two columns enclose the optimum. The independent
+SciPy HiGHS primal objective is a floating-point estimate. Its largest
+absolute discrepancy from the upper endpoint converted to binary64 was
+8.89 × 10⁻¹⁵ or less over all 324 prefixes.
+
+| Corrupted rows so far | Prefixes | Supports missing at least one corrupted row |
+|---:|---:|---:|
+| 0 | 120 | 0 |
+| 1 | 138 | 0 |
+| 2 | 36 | 1 |
+| 3 | 30 | 16 |
+
+All clean prefixes had zero conflict. Every nonzero witness contained
+at least one corrupted row. The reference took 0.179 s total including
+witness checking, and the independent LP took 0.414 s including model
+construction and first-call overhead. Timings exclude imports, generation
+and output. These tiny, structured problems do not establish a general
+performance ordering. No warm starts or solver changes were used.
+
+The companion controls cover both measurement examples, negative and
+tiny simultaneous scalings, zero tolerance and nonfinite inputs. For
+rows (1,0) and (1,2⁻⁴⁸) with right-hand sides 0 and 1, an exact fit
+has slope 2⁴⁸. Replacing the second coefficient by zero raises the
+optimum to 1/2. The left vector (−1,1) is rejected before the change.
+
+Keep the diagnostic offline. A production proposal needs a general LP
+backend, recovery of verifiable dual feasibility, outward verification
+and explicit journal ownership. Never use a support as an automatic
+instruction to discard measurements.
