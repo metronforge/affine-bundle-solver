@@ -18,6 +18,10 @@ RANK = (
     "two-pass complement distance orthonormal column trace-error trace-bound independence "
     "empty-selection full-example boundary"
 ).split()
+SCREENING = (
+    "columns covariance normal independent degenerate nonzero normalized joint "
+    "entry statistic disk exact-screen two-probe zero-threshold"
+).split()
 
 
 def inspect_build():
@@ -60,7 +64,7 @@ def type_key(key, name, declaration):
 
 
 def check_index(index, declarations, *, final=False):
-    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY + RANK), set(), [], set()
+    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY + RANK + SCREENING), set(), [], set()
     for line in index.splitlines():
         if not line.startswith("| "):
             continue
@@ -107,6 +111,7 @@ def main():
             raise ValueError("the indexed manuscript differs from paper.tex")
     print(f"{len(modules)} modules, {len(BASIS)} foundation results, "
           f"{len(GEOMETRY)} geometry results, {len(RANK)} rank results, "
+          f"{len(SCREENING)} screening results, "
           f"{len(PAPER) - len(pending)}/{len(PAPER)} manuscript entries checked")
     if pending:
         print("pending:", ", ".join(pending))

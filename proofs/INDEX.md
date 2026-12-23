@@ -37,7 +37,7 @@ The type key records the reviewed declaration and its elaborated signature for t
 | 4.1 | pending | - | - | Signed row scaling by nonzero factors on the active support, with a usable pivot. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
 | 4.2 | pending | - | - | Nearby-status soundness for all three witness types given valid local outward enclosures. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
 | 4.3 | pending | - | - | Status infima at a compatible source with at least as many equations as unknowns and positive augmented row norms. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |
-| 5.1 | pending | - | - | Fixed nonzero direction and independent standard Gaussian columns. Includes the two-probe estimate. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102), [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+| 5.1 | checked | `ABS.Gaussian.screen_law` | 4500f01f360c | For fixed state and row with g = (I − P)a ≠ 0, the normalized squared signature under s independent standard Gaussian columns has law χ²(s). See the two-probe bound below. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102), [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
 | 5.2 | checked | `ABS.State.monotone_redundancy` | 2d9840f70cd9 | Every row true on the old solution set stays true if R ⊆ R⁺ and the new anchor satisfies all old equations. | [#98](https://github.com/metronforge/affine-bundle-solver/issues/98) |
 
 ## Checked geometry and the correction to Proposition 3.1
@@ -116,3 +116,36 @@ A relative numerical-rank cutoff needs additional separation evidence
 | empty-selection | checked | `ABS.Rank.empty_selection` | fdc3664dec3a | Selection size zero gives the vacuous bound for every A without any QR data. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
 | full-example | checked | `ABS.Rank.Examples.exact_full_rank` | 6164176332b9 | Unit scalar source and exact stored row yield margin 1 and certify rank one. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
 | boundary | checked | `ABS.Rank.Examples.zero_margin` | 535d599373de | Unit stored row, zero source and trace, row error bound 1 and exact QR give margin zero and rank zero. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+
+## Gaussian screening
+
+[Gaussian](ABS/Gaussian.lean) uses a product probability measure on
+`Fin s → n → ℝ` for any finite coordinate type n. Every scalar coordinate
+has law N(0,1). The state and row are fixed before sampling. A zero tangent
+direction gives a degenerate projection and is excluded from the distributional
+claim after normalization.
+
+[ChiSquare](ABS/ChiSquare.lean) defines the reference law on a separate product
+of s scalar normals. [ProbeLaw](ABS/ProbeLaw.lean) uses the actual tangent pairings
+and proves equality of measures for every positive s, also covering the empty sum.
+The two-column result applies to a single idealized screen. A state or direction
+chosen using these same probes needs a separate argument. No end-to-end failure
+probability follows for adaptive routing or pseudorandom production probes
+([#79](https://github.com/metronforge/affine-bundle-solver/issues/79)).
+
+| Key | Status | Declaration | Type key | Scope and hypotheses | Work |
+|---|---|---|---|---|---|
+| columns | checked | `ABS.Gaussian.independent_columns` | e3204129e14b | The s Euclidean columns are independent under the product probability measure. measurable_column gives coordinate measurability. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| covariance | checked | `ABS.Gaussian.identity_covariance` | afc6d5adc087 | For every column and fixed g, h, the covariance of their scalar projections equals ⟨g,h⟩. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| normal | checked | `ABS.Gaussian.projection_law` | 446c12ce7a27 | For any fixed g, each scalar projection has law N(0, ‖g‖²), derived by summing independent scaled coordinates. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| independent | checked | `ABS.Gaussian.independent_projections` | 28b5a46f1c92 | The projections are independent across columns for each fixed g. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| degenerate | checked | `ABS.Gaussian.zero_direction` | 2d121a9550b2 | At g = 0 the projection law is the point mass at zero. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| nonzero | checked | `ABS.Gaussian.nonzero_ae` | b09ab5ae85d3 | For fixed g ≠ 0 every projected coordinate is simultaneously nonzero almost surely. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| normalized | checked | `ABS.Gaussian.normalized_law` | bc75a0d491b6 | For g ≠ 0 division by ‖g‖ gives a standard normal variable in each column. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| joint | checked | `ABS.Gaussian.joint_law` | ee1ff11c8068 | For g ≠ 0 the normalized vector has the full product law of s scalar standard normals. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102) |
+| entry | checked | `ABS.Gaussian.signature_entry` | 6e494a6e6d29 | For each draw, a tangent pairing equals the corresponding projection on (I − P)a by the deterministic identity in #98. | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+| statistic | checked | `ABS.Gaussian.statistic_eq` | 739300624ccf | The signature norm squared divided by ‖g‖² is the sum of squares of the normalized projections. | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+| disk | checked | `ABS.Gaussian.chiSquare_two` | 06656cdeca32 | For t ≥ 0 the reference χ²(2) mass up to t² equals 1 − exp(−t²/2), by polar integration of the joint density. | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+| exact-screen | checked | `ABS.Gaussian.two_probe_exact` | 313dae3f86dc | For two columns, τ ≥ 0 and g ≠ 0, the signature norm is at most τ with probability 1 − exp(−(τ/‖g‖)²/2). | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+| two-probe | checked | `ABS.Gaussian.two_probe_bound` | 9d28cf5c31fa | For τ ≥ 0 and ‖g‖ ≥ γ > 0 the probability is at most 1 − exp(−τ²/(2γ²)), bounded above by τ²/(2γ²). | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+| zero-threshold | checked | `ABS.Gaussian.zero_threshold` | fb14d309c54c | For g ≠ 0 the two-probe probability at τ = 0 is exactly zero. | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
