@@ -309,7 +309,7 @@ of the library's declared ignorance.
 
 ### Quality decides whether `UNIQUE` keeps its witness
 
-After a candidate `x` is found, the rowwise mixed-2-norm backward error
+After the router finds its internal witness, the rowwise mixed-2-norm backward error
 
 ```
 berr = max over rows i of   |a_i . x - b_i| / ( |b_i| + ||a_i||_2 * ||x||_2 )
@@ -388,11 +388,23 @@ router-independent fields are the primary semantics; prefer them.
 
 ### `eta_x` is not part of the η family
 
-Despite the name, `eta_x` is copied straight from the router's
-`ABS_OUT_BERR` — the backward error of the router's own witness. It comes from
-the **untrusted** layer, is `NaN` outside a deterministic `UNIQUE`, and is not
-a distance to a nearby exact system. Do not read it alongside the other three
-as if it were the fourth coordinate of the same profile.
+The deterministic UNIQUE gate tests the router's internal witness
+`x_route`. Its diagnostic `router_meta[10]` (`ABS_OUT_BERR`) is copied
+to the legacy `eta_x` field and is NaN outside deterministic UNIQUE.
+The router's residual and reference diagnostics also belong to the route.
+None of these fields bounds the error of a separately reconstructed vector.
+
+`bsolve` and `bsolve_ex` return `x_out` via a separate DGELSY call on
+the original scale with `rcond = 1e-12`. To check this vector, pass the
+returned buffer to `abs_check_candidate`. Both outward bounds and the
+quality verdict refer to that supplied vector. A row contributes zero
+when its residual and denominator both vanish, including `x = 0` and
+`b[i] = 0`. The nearby-status profile addresses a separate question.
+
+For `A = diag(1, 2^-50)` and `b = (1, 2^-50)` the router can retain both
+directions after normalization and report zero error. If DGELSY returns
+`(1, 0)`, the second row gives mixed error `1/2`. Candidate selection can
+depend on the backend. See [the public regression](../tests/test_candidate_check.c).
 
 ### Generator and verifier codes
 
@@ -487,7 +499,7 @@ What is guaranteed:
   answer the thresholds do not support.
 - A finite η means a verifier that reads only `A`, `b` and the witness
   accepted that witness under directed rounding.
-- A deterministic `UNIQUE` with finite `berr` satisfies the quality bound.
+- A deterministic `UNIQUE` with finite `berr` satisfies the quality bound for `x_route`.
 - `FAIL` asserts nothing about the data, and no resource failure is ever
   converted into a status verdict.
 
