@@ -955,9 +955,14 @@ class PublicationFirstClaimTests(unittest.TestCase):
                     return_value=completed) as run:
                 self.assertEqual(paper_claims.run_battery(battery),
                                  {"checks": 1})
+                run.assert_called_once()
+                output = Path(run.call_args.args[0][-1])
+                self.assertEqual(output.name, "replay.json")
+                self.assertNotIn(ROOT / "results", output.resolve().parents)
+                self.assertFalse(output.parent.exists(), "temporary replay must be cleaned up")
                 run.assert_called_once_with(
                     [sys.executable, str(ROOT / "tests" / f"{battery}.py"),
-                     "--strict"],
+                     "--strict", "--output", str(output)],
                     capture_output=True, text=True, cwd=str(ROOT))
 
     def test_tracked_reference_package_is_manuscript_ready(self):
