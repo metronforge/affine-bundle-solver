@@ -24,22 +24,21 @@ separates redundancy from contradiction.
 In finite precision the fast router reports numerical status, epistemic
 strength, a supported numerical-rank interval, and fixed-solution quality
 separately, and leaves rows near a rank transition unresolved rather than
-forcing a binary decision. Compressed rows are proposal data, not source-row
-evidence: every route that can raise the deterministic source-rank lower
-bound carries a formation-error provenance budget and must pass an
-a-posteriori source-rank certificate.
+forcing a binary decision. Promoting rank from rounded compressed rows requires verified formation
+and factorization bounds. The resulting lower bound concerns exact source
+rank. Direct source routes have separate checks.
 
 Certification is path independent. Three compact proof-object types target
 exact uniqueness, exact consistency with nonuniqueness, and exact
 inconsistency, and a separate strict-arithmetic checker derives, rather than trusts, an
-outward bound \(\eta_S\) in a rowwise augmented relative
-perturbation metric; acceptance implies a nearby real system of that exact
+outward bound \(\eta_S\) in a source-relative rowwise perturbation measure.
+With valid outward enclosures, acceptance implies a nearby real system of that exact
 type within \(\eta_S\). The audit API attempts all three types independently
 of the router and returns a router-independent profile
 \(\boldsymbol{\eta}=(\eta_{\rm uniq},\eta_{\rm inf},\eta_{\rm inc})\). These
 are existence upper bounds, not confidence scores: the exact status sets are
-not topologically separated, and at a compatible rank-deficient point all
-three distances can vanish together.
+not topologically separated, and at a compatible source with \(m\ge n\),
+rank below \(n\) and no zero augmented rows, all three infima vanish.
 
 Two property batteries, of 8{,}335 and 2{,}271 checks, report no hard
 failure. The experiments support a restricted claim of practical viability

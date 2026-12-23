@@ -56,11 +56,11 @@ g=(I-P)a,\qquad \rho=\beta-a^Tx
 \]
 give an exact insertion calculus: a nonzero \(g\) grows the bundle by one normal direction, whereas a zero \(g\) separates redundancy from contradiction.
 
-In finite precision the fast router separates numerical status, epistemic strength, a supported numerical-rank interval, and fixed-solution quality. Rows near a rank transition remain unresolved rather than being forced into a binary decision. The solver acquires information adaptively through guarded direct solves, canonical prefix bundles, tangent probes, exact guarded insertion, compressed correction, independent validation, and rank-aware fallback. Compressed rows are treated as proposal data rather than exact source-row evidence: every route that can raise the deterministic source-rank lower bound carries a formation-error provenance budget and must pass an a-posteriori source-rank certificate. Independent row evidence may be parallelized while information-changing bundle growth remains serialized.
+In finite precision the fast router separates numerical status, epistemic strength, a supported numerical-rank interval, and fixed-solution quality. Rows near a rank transition remain unresolved rather than being forced into a binary decision. The solver acquires information adaptively through guarded direct solves, canonical prefix bundles, tangent probes, exact guarded insertion, compressed correction, independent validation, and rank-aware fallback. For rank increases based on rounded compressed rows, we require verified formation and factorization bounds on the selected rows. They certify an exact source-rank lower bound. Direct source routes use their own numerical checks. Independent row evidence may be parallelized while information-changing bundle growth remains serialized.
 
-The principal certification result is path independent. Three compact proof-object types target exact uniqueness, exact consistency with nonuniqueness, and exact inconsistency. A separate strict arithmetic checker derives, rather than trusts, an outward upper bound \(\eta_S\) in a common rowwise augmented relative perturbation metric. Acceptance implies the existence of a nearby real system within \(\eta_S\) of the corresponding exact type. The audit API attempts all three types independently of the fast router and therefore returns a router-independent nearby-status profile \(\boldsymbol{\eta}=(\eta_{\rm uniq},\eta_{\rm inf},\eta_{\rm inc})\), with rejected coordinates reported as unavailable. These coordinates are existence upper bounds, not confidence scores: the exact status sets are not topologically separated, and at a compatible rank-deficient source point all three exact status-set distances can vanish simultaneously. The theorem therefore does not require a rounding-error proof for every internal routing branch, while the profile avoids letting that router decide which certified alternatives are visible.
+The principal certification result is path independent. Three compact proof-object types target exact uniqueness, exact consistency with nonuniqueness, and exact inconsistency. A separate strict arithmetic checker derives, rather than trusts, an outward upper bound \(\eta_S\) for a common source-relative rowwise perturbation measure. With valid outward enclosures, acceptance implies the existence of a nearby real system within \(\eta_S\) of the corresponding exact type. The audit API attempts all three types independently of the fast router and therefore returns a router-independent nearby-status profile \(\boldsymbol{\eta}=(\eta_{\rm uniq},\eta_{\rm inf},\eta_{\rm inc})\), with rejected coordinates reported as unavailable. These coordinates are existence upper bounds, not confidence scores: the exact status sets are not topologically separated, and at a compatible source with $m\ge n$, rank below $n$ and no zero augmented rows, all three infima vanish. The theorem therefore does not require a rounding-error proof for every internal routing branch, while the profile avoids letting that router decide which certified alternatives are visible.
 
-With formation-provenance certification and the strengthened certificate checker, the equivalence-orbit property battery contains 8,335 property checks exercising the C implementation and reports no hard failure. The remaining 155 explicitly labelled affine-translation diagnostics are traced to the declared contradiction-policy scaling and an explicit per-row dyadic threshold. A separate 2,271-check certificate-equivariance battery has zero failure and exercises independent signed dyadic row scalings through $2^{\pm1000}$, compatible and near-compatible tall systems through $2^{\pm500}$, and verifier scales from deep subnormal values through $2^{1020}$. High-precision shadow evaluation found no underestimated constructive inconsistency radius in that battery. A separate immutable laptop experiment supplies machine-scoped comparisons with DGELSY, DGESV, and LSMR. These experiments support practical viability for dense equality classification on the tested platform, not universal superiority over general-purpose numerical linear algebra.
+With formation-provenance certification and the strengthened certificate checker, the equivalence-orbit property battery contains 8,335 property checks exercising the C implementation and reports no hard failure. The battery records 155 affine-translation diagnostics. We derive a per-row threshold for a fixed prefix. The diagnostics alone do not establish which decision changed in each run. A separate 2,271-check certificate-equivariance battery has zero failure and exercises independent signed dyadic row scalings through $2^{\pm1000}$, compatible and near-compatible tall systems through $2^{\pm500}$, and verifier scales from deep subnormal values through $2^{1020}$. High-precision shadow evaluation found no underestimated constructive inconsistency radius in that battery. A separate immutable laptop experiment supplies machine-scoped comparisons with DGELSY, DGESV, and LSMR. These experiments support practical viability for dense equality classification on the tested platform, not universal superiority over general-purpose numerical linear algebra.
 \end{abstract}
 
 \section{Introduction}
@@ -121,7 +121,7 @@ with \(\ell_{12}(r_1+r_2)=\ell_1(r_1)+\ell_2(r_2)\). The solution set is the int
 \[
 \Sol(\Bun_1\star\Bun_2)=\Sol(\Bun_1)\cap\Sol(\Bun_2).
 \]
-On mutually compatible bundles, \(\star\) is commutative, associative, and idempotent. This fact permits reduction trees mathematically, although \cref{sec:parallel} shows that a naive tree is not necessarily efficient.
+For a jointly compatible family (a common solution exists), $\star$ is commutative, associative and idempotent. Pairwise compatibility alone is insufficient. The equations $x=0$, $y=0$ and $x+y=1$ have pairwise intersections and no common solution. A reduction tree on arbitrary inputs must propagate an empty intersection as a contradiction. See \cref{sec:parallel} for the cost of tree reduction.
 
 \subsection{Canonical atomic insertion}
 Let the current bundle be \((P,x)\) and let \(a^Tz=\beta\) be an incoming row. Define
@@ -254,52 +254,60 @@ by Cauchy--Schwarz with equality attained by a coefficient correction parallel t
 
 The numerical labels \textsc{infinite} and \textsc{inconsistent} should therefore be read as underdetermined and incompatible under the declared finite-precision policy. Exact-source status requires a separate proof about the original source; acceptance of a nearby-status object does not provide that proof. Randomized rank closure obeys the a-priori dimensional upper bound $r_+\le\min(m,n)$. A compatibility residual becomes operational contradiction evidence only after dependence has itself been resolved, and compressed or sketched residuals may reject a candidate or trigger escalation but are not promoted directly to source-level inconsistency.
 
-\begin{proposition}[Affine-translation threshold of the fast contradiction policy]\label{prop:translation-threshold}
-Let a nonzero source row be normalized as $\hat a=a/\|a\|_2$ and $\hat\beta=b/\|a\|_2$, and let $x$ be the current affine anchor.  Under the exact coordinate translation
+\begin{proposition}[Translation of a fixed-prefix contradiction test]\label{prop:translation-threshold}
+Fix an accepted prefix $Pz=x$, with $P$ its orthogonal row-space projector and $Px=x$.
+For a nonzero incoming row set $\hat a=a/\|a\|_2$, $\hat\beta=b/\|a\|_2$ and
+$\rho=\hat\beta-\hat a^Tx$. Under $z=u+c$ the translated right-hand side is
+$\hat\beta'=\hat\beta-\hat a^Tc$. The transported point $x-c$ is feasible
+and preserves $\rho$. The new minimum-norm anchor and its residual are
 \[
- x=y+c,\qquad \hat\beta'=\hat\beta-\hat a^Tc,\qquad y=x-c,
+ x'_* = x-Pc,\qquad \rho'=\rho-\hat a^T(I-P)c.
 \]
-the exact compatibility residual is invariant:
+The two points agree exactly when $Pc=c$. In general,
 \[
- \rho'=\hat\beta'-\hat a^Ty=\hat\beta-\hat a^Tx=\rho.
+ |\rho'-\rho|\le \|(I-P)\hat a\|_2\,\|(I-P)c\|_2.
 \]
-The implemented source-row contradiction gate, however, compares this invariant residual with
+Suppose now that $(I-P)\hat a=0$. Then $\rho'=\rho$.
+For $t_c>0$ consider the strict contradiction test
 \[
- |\rho|>t_c\bigl(1+|\hat\beta'|+\|y\|_2\bigr).
+ |\rho'|>t_c(1+|\hat\beta'|+\|x'_*\|_2).
 \]
-Hence the finite-precision policy is not affine-translation invariant even before accounting for rounding.  Along a dyadic ray $c=2^e c_0$, define
+On $c=2^e c_0$ put $K=|\hat a^Tc_0|+\|Pc_0\|_2$ and
+$B_0=1+|\hat\beta|+\|x\|_2$. If $K=0$ the test is constant.
+For $K>0$ define
 \[
- K=|\hat a^Tc_0|+\|c_0\|_2,\qquad B_0=1+|\hat\beta|+\|x\|_2.
-\]
-The two sides of the transition are intentionally asymmetric.  Define
-\[
- S_{\rm keep}=\frac{|\rho|/t_c-B_0}{K},
- \qquad
+ S_{\rm keep}=\frac{|\rho|/t_c-B_0}{K},\qquad
  S_{\rm drop}=\frac{|\rho|/t_c-1+|\hat\beta|+\|x\|_2}{K}.
 \]
-Whenever the corresponding numerators are positive,
-\[
- e_{\rm keep}=\log_2 S_{\rm keep},
- \qquad
- e_{\rm drop}=\log_2 S_{\rm drop}.
-\]
-If $2^e<S_{\rm keep}$, equivalently $e<e_{\rm keep}$, then the contradiction gate is guaranteed to remain active.  Conversely, if $2^e\ge S_{\rm drop}$, equivalently $e\ge e_{\rm drop}$, then the gate is guaranteed not to fire.  Note that $S_{\rm drop}$ is \emph{not} obtained by replacing the minus sign in $S_{\rm keep}$ by a plus sign: it comes from a separate reverse-triangle estimate.  Thus the policy transition occurs in the explicit bracket $[e_{\rm keep},e_{\rm drop}]$, whose width is determined only by the unshifted row/anchor geometry. The two bounds are sufficient conditions on their respective sides; no upper bound on the bracket width is proved here, and its narrowness is verified empirically on the single controlled $3\times2$ instance reported in \cref{sec:results} rather than in general.
+The test fires if $2^e<S_{\rm keep}$ and does not fire if $2^e\ge S_{\rm drop}$.
+For each positive threshold separately, the corresponding comparison is
+$e<\log_2 S_{\rm keep}$ or $e\ge\log_2 S_{\rm drop}$.
 \end{proposition}
 \begin{proof}
-Use
+Substitution gives $Pu=x-Pc$. The right-hand side lies in the range of $P$,
+so it is the canonical anchor. The transported point differs by $-(I-P)c$.
+Substitution into the row gives both residual formulas. Orthogonality removes
+$P\hat a$ from the residual difference, and Cauchy--Schwarz gives the bound.
+For exact dependence, the triangle and reverse triangle inequalities give
 \[
- |\hat\beta-2^e\hat a^Tc_0|+\|x-2^ec_0\|_2
- \le |\hat\beta|+\|x\|_2+2^eK
+ 2^eK-|\hat\beta|-\|x\|_2
+ \le |\hat\beta'|+\|x'_*\|_2
+ \le |\hat\beta|+\|x\|_2+2^eK .
 \]
-for the sufficient-preservation statement and the reverse triangle inequalities
-\[
- |\hat\beta-2^e\hat a^Tc_0|+\|x-2^ec_0\|_2
- \ge 2^eK-|\hat\beta|-\|x\|_2
-\]
-for guaranteed gate failure.
+The upper bound yields the strict sufficient condition for firing. The lower
+bound includes equality on the non-firing side. For $K=0$ both translated
+terms are unchanged. No universal width bound follows.
 \end{proof}
 \begin{remark}
-This effect is distinct from the deterministic-unique quality quantity $\eta_x$.  The 155 large affine-translation diagnostics in the property battery are dominated by inconsistent systems, so their representation sensitivity is governed by the contradiction-policy scale above, not by the $\eta_x$ acceptance threshold.
+Insert $z_1=0$ and then $z_1=1$ in dimension two. For $c=2^{40}e_2$
+the data and canonical anchor stay unchanged. With $t_c=2\cdot10^{-10}$,
+the canonical threshold is $4\cdot10^{-10}$ and the transported threshold
+is about $219.9$, on opposite sides of the unit residual. A full-rank
+prefix has $P=I$, so the two tests coincide there. Applying this single-row
+result to an execution requires the same accepted prefix and dependence
+decision, control of evaluation errors and a trace showing how the gate
+affects the eventual route. It does not attribute the 155 diagnostics to a
+single mechanism.
 \end{remark}
 
 \subsection{An a-posteriori distance envelope}
@@ -418,7 +426,7 @@ The trusted kernel does not assume a documented backward-error constant for QRCP
  \|R^{-1}\|_2\le \frac{\|X\|_2}{1-\rho}
  \le \frac{\|X\|_F}{1-\rho}.
 \]
-The matrix products used in these checks are widened by standard $\gamma_k$-type floating-point envelopes \citep{Higham2002}. Thus LAPACK kernels remain proposal mechanisms, while the deterministic source-rank promotion is accepted only by Theorem~\ref{thm:rank-provenance}. If the inequality fails, the router either falls back to a source-row proposal subject to the same provenance contract or leaves the rank interval unresolved.
+The matrix products used in these checks are widened by standard $\gamma_k$-type floating-point envelopes \citep{Higham2002}. Theorem~\ref{thm:rank-provenance} bounds exact source rank from verified inputs. Positivity alone gives no separation from a relative singular-value cutoff. For example, $\operatorname{diag}(1,\delta)$ has exact rank two for every $\delta>0$, even below such a cutoff. A numerical-rank guarantee would also need quantitative separation at the declared scale. If the inequality fails, the router either falls back to a source-row proposal subject to the same provenance contract or leaves the rank interval unresolved.
 
 This theorem also explains an asymmetry of held-out validation. Testing fresh source combinations against a candidate span can reveal a \emph{missing} source direction, but it cannot prove that the candidate span contains no extra rounded direction: if $\operatorname{row}(A)\subsetneq\widehat S$, every exact source row still validates against $\widehat S$. Therefore increasing the number of random validators cannot replace formation provenance. Validator rows may still propose growth or reject a compressed candidate, but any validator-induced deterministic rank increase is subject to the same theorem.
 
@@ -430,7 +438,7 @@ The diagnostic API retains up to 64 distinct source-row indices that generated g
 \section{Independently verifiable nearby-status certificates}\label{sec:statuscert}
 The fast numerical semantics above and the stronger certified semantics are intentionally separate. A certificate does not assert that the original floating-point data possess an exact status robustly. Instead it constructs one nearby real system of the declared exact status and supplies an independently checked upper bound on the required perturbation.
 
-For source data $D=(A,b)$, write the augmented source row as $w_i=(a_i,b_i)\in\R^{n+1}$. For $\widetilde D=(\widetilde A,\widetilde b)$ define
+For systems of the same shape we use a source-relative rowwise perturbation measure. For source data $D=(A,b)$, write the augmented source row as $w_i=(a_i,b_i)\in\R^{n+1}$. For $\widetilde D=(\widetilde A,\widetilde b)$ define
 \[
 d_{\rm row}(D,\widetilde D)=\max_i\delta_i,
 \]
@@ -443,14 +451,14 @@ where
 +\infty,&w_i=0\text{ and }\widetilde w_i\ne0.
 \end{cases}
 \]
-The relative zero-row convention is explicit. For $S\in\{\mathrm{uniq},\mathrm{inf},\mathrm{inc}\}$ let $\mathcal S_S$ denote the set of real systems of exact status $S$ and define the status-set distance
+The maximum over no rows is zero. Changing a nonzero row $w$ to $2w$ costs $1$, while reversing that change costs $1/2$. A direct change from $w$ to $4w$ costs $3$, exceeding the cost of two successive doublings. Thus symmetry and the triangle inequality both fail. For $S\in\{\mathrm{uniq},\mathrm{inf},\mathrm{inc}\}$ let $\mathcal S_S$ denote the set of real systems of exact status $S$ and define the status-set distance
 \[
 d_S(D)=\inf_{\widetilde D\in\mathcal S_S} d_{\rm row}(D,\widetilde D).
 \]
-The verifier computes an outward upper bound $\eta_S^+$ from the source data and a proof object. Acceptance proves only $d_S(D)\le\eta_S^+$; the radius is not a trusted field of the object and need not be a sharp estimate of $d_S$.
+The infimum of the empty class is $+\infty$. The verifier computes an outward upper bound $\eta_S^+$ from the source data and a proof object. Acceptance proves only $d_S(D)\le\eta_S^+$; the radius is not a trusted field of the object and need not be a sharp estimate of $d_S$.
 
 \subsection{Unique-status object}
-Choose distinct source-row indices $J=(j_1,\ldots,j_n)$, positive scales $D=\operatorname{diag}(d_1,\ldots,d_n)$, a permutation matrix $P$, and triangular matrices $L,U$ with nonzero diagonals. In the implementation $P$ is represented by a bijective permutation vector and $L,U$ share one packed matrix, with $\operatorname{diag}(L)=1$ implicit. Define the selected nearby block
+Choose distinct source-row indices $J=(j_1,\ldots,j_n)$, positive scales $D=\operatorname{diag}(d_1,\ldots,d_n)$, a permutation matrix $P$, and a unit lower triangular $L$ and an upper triangular $U$ with nonzero diagonal. In the implementation $P$ is represented by a bijective permutation vector and $L,U$ share one packed matrix, with $\operatorname{diag}(L)=1$ implicit. Define the selected nearby block
 \[
 \widetilde B=DPLU.
 \]
@@ -475,7 +483,11 @@ Then
 \qquad
 \widetilde A x=\widetilde b.
 \]
-Thus $x+t z$ is an affine family of distinct exact solutions. For fixed $z$,
+Thus $x+t z$ is an affine family of distinct exact solutions. The right-hand-side change satisfies
+\[
+ |\widetilde b_i-b_i|\le |a_i^Tx-b_i|+\|\widetilde a_i-a_i\|_2\,\|x\|_2 .
+\]
+For fixed $z$,
 \[
 \|\widetilde a_i-a_i\|_2=\frac{|a_i^Tz|}{\|z\|_2},
 \]
@@ -483,7 +495,7 @@ so the proof object contains only $(x,z)$ and the checker computes the rowwise s
 
 The SVD proposal requires care at repeated singular values. The classical
 Eckart--Young result concerns normwise low-rank approximation
-\citep{EckartYoung1936}; it does not minimize the rowwise relative metric
+\citep{EckartYoung1936}; it does not minimize the source-relative rowwise perturbation measure
 defined here. At a repeated smallest singular value, the individual right
 singular vector is not unique, and different bases can give different
 rowwise radii. The current generator groups trailing singular values within
@@ -524,7 +536,7 @@ Then $y^T\widetilde A=0$. If an independently computed interval for $y^Tb$ exclu
 \|\widetilde a_k-a_k\|_2
 \le \frac{\|A^Ty\|_2^+}{|y_k|}.
 \]
-The generator may choose $k$ to reduce the relative radius, but the checker trusts only the supplied data after validation.
+For $\|w_k\|_2>0$, the exact cost is $\|h\|_2/(|y_k|\|w_k\|_2)$. A zero pivot row can remain frozen only if $h=0$, in which case the correction is unnecessary. The generator may choose $k$ to reduce the relative radius, but the checker trusts only the supplied data after validation.
 
 
 \subsection{Row-scaling equivariance and exponent-framed verification}\label{sec:certificate-scaling}
@@ -545,7 +557,7 @@ Let $\Lambda=\operatorname{diag}(\lambda_i)$ with every $\lambda_i\ne0$, and sca
 \[
  y'=\Lambda^{-1}y
 \]
-up to the same common nonzero scalar. Consequently
+when both maps use the same common normalization. Consequently
 \[
  A'^Ty'=A^Ty,\qquad y'^Tb'=y^Tb,
 \]
@@ -563,10 +575,10 @@ For the scaled data, $d'_i=|\lambda_i|d_i$, so $D'=|\Lambda|D$ and $(\bar A',\ba
  y'=D'^{-1}\bar y'=D^{-1}|\Lambda|^{-1}S\bar y
  =\Lambda^{-1}D^{-1}\bar y=\Lambda^{-1}y.
 \]
-The contraction identities and pivot-denominator identity follow immediately.
+The row factors cancel in both contractions and in the pivot denominator. If the second witness has an additional common multiplier $c\ne0$, both raw contractions acquire a factor $c$. The numerator norm and pivot denominator then acquire the same factor $|c|$, which cancels from the radius. This is an exact mapping statement. A numerical generator need not reproduce the same representative bit for bit.
 \end{proof}
 
-Zero augmented rows are handled separately because the relative metric assigns infinite cost to changing a zero source row. A computed left-null direction supported only on zero augmented rows is algebraically valid but unusable for a finite rowwise certificate; the generator may search another null direction, while acceptance remains entirely with the strict checker.
+Zero augmented rows are handled separately because the source-relative rowwise perturbation measure assigns infinite cost to changing a zero source row. A computed left-null direction supported only on zero augmented rows is algebraically valid but unusable for a finite rowwise certificate; the generator may search another null direction, while acceptance remains entirely with the strict checker.
 
 The checker also avoids forming $y_i a_{ij}$ and $y_i b_i$ at their raw exponents. For an arbitrary integer exponent $E$, define
 \[
@@ -584,7 +596,7 @@ Thus, if directed arithmetic gives $H_E^+\ge\|h_E\|_2$ and a positive lower boun
 then $H_E^+/d_{k,E}^-$ is an outward upper bound for the same constructive relative radius. The implementation chooses $E$ from mantissa/exponent decompositions and accumulates the scaled contractions with directed rounding. It therefore need not rescale the stored witness itself, which would risk destroying small but significant components in the subnormal range.
 
 \begin{theorem}[Path-independent nearby-status soundness]\label{thm:status-soundness}
-Assume that the independent arithmetic checker returns finite outward bounds for $d_{\rm row}$. If it accepts one of the three proof-object types above and returns $\eta_S^+$, then there exists a real system $(\widetilde A,\widetilde b)$ satisfying
+Assume that the structural checks above hold and that all local enclosures are valid over the reals. In particular, the coefficient and right-hand-side changes must have verified bounds $u_i,v_i$ satisfying $\sqrt{u_i^2+v_i^2}\le\eta_S^+\|w_i\|_2$, or an equivalent direct bound on each augmented change. A zero source row must be preserved. The inconsistency interval must exclude zero. If it accepts one of the three proof-object types above and returns $\eta_S^+$, then there exists a real system $(\widetilde A,\widetilde b)$ satisfying
 \[
 d_{\rm row}((A,b),(\widetilde A,\widetilde b))\le\eta_S^+
 \]
@@ -602,7 +614,7 @@ Let $D=(A,b)$ be compatible with $m\ge n$, and suppose every augmented source ro
 \[
 d_{\rm inc}(D)=0.
 \]
-In particular, every tall compatible system has zero distance to inconsistency.
+In particular, every tall compatible system satisfying the support hypothesis has zero distance to inconsistency.
 \item If $\rank A<n$, then
 \[
 d_{\rm uniq}(D)=0.
@@ -648,7 +660,9 @@ d_{\rm row}((A,b),(\widetilde A,b))
 Therefore $d_{\rm uniq}(D)=0$. If $D$ is itself exactly infinite, then $d_{\rm inf}(D)=0$ trivially, and the three equalities follow.
 \end{proof}
 
-Proposition~\ref{prop:status-closures} shows that the earlier inconsistency effect is one side of a broader closure phenomenon. At a compatible full-column-rank tall point, the source already has $d_{\rm uniq}=0$ and also has $d_{\rm inc}=0$, while $d_{\rm inf}$ may remain positive because a rank loss is required. At a compatible rank-deficient point, however, all three exact status-set distances vanish simultaneously. Thus even a hypothetically sharp three-coordinate profile cannot classify an exactly infinite tall system by proximity alone. Positive separation, when it occurs, is stratum dependent: it comes from a compatibility or rank condition that the source violates and that cannot be repaired by arbitrarily small perturbations while remaining on the relevant local rank stratum. We do not promote this observation to a global ``if and only if'' rule, because compatibility is not globally closed across rank-changing strata.
+Proposition~\ref{prop:status-closures} shows that the earlier inconsistency effect is one side of a broader closure phenomenon. Assume here that $m\ge n$ and all augmented rows have positive norm. At a compatible full-column-rank tall point, the source already has $d_{\rm uniq}=0$ and also has $d_{\rm inc}=0$, while $d_{\rm inf}$ may remain positive because a rank loss is required. At a compatible point with $\rank A<n$, however, all three exact status-set distances vanish simultaneously. Thus even a hypothetically sharp three-coordinate profile cannot classify an exactly infinite tall system by proximity alone. Positive separation, when it occurs, is stratum dependent: it comes from a compatibility or rank condition that the source violates and that cannot be repaired by arbitrarily small perturbations while remaining on the relevant local rank stratum. We do not promote this observation to a global ``if and only if'' rule, because compatibility is not globally closed across rank-changing strata.
+
+A zero infimum need not be attained. The source attains zero for its own status, and a zero-cost change must preserve every row. A finite upper bound on one coordinate can be loose. For $A=(1,0)$ and $b=0$ uniqueness is impossible at this shape. For $A=(1,0)^T$ and $b=(1,0)^T$ the second row is frozen and a sufficiently small finite change preserves a nonzero first coefficient, hence consistency. When zero rows are removed, the dimension assumptions must use the number of active rows.
 
 If the checker accepts several proof objects, the audit API reports the profile
 \[
@@ -658,9 +672,9 @@ using $+\infty$ for an unavailable coordinate. Every finite coordinate separatel
 
 The executable API retains the legacy pair $(\texttt{certified\_status},\texttt{eta\_status})$ only as a compatibility projection onto the fast router's proposed type. The primary certified output is the three-coordinate profile together with per-type generator and verifier return codes. Thus the router remains outside the trusted core both for proof acceptance and for visibility of competing accepted status objects.
 
-The theorem deliberately excludes the internal router from the trusted mathematical core. Sketches, random probes, direct factorizations, tangent screening, and fallbacks act only as candidate generators during certification. A poor candidate may be rejected or may receive a large radius, but it cannot create a false accepted certificate. Fast provenance remains useful for ordinary execution; it is simply a different semantic layer from accepted nearby-status certification.
+The theorem deliberately excludes the internal router from the trusted mathematical core. Sketches, random probes, direct factorizations, tangent screening, and fallbacks act only as candidate generators during certification. Under the enclosure hypotheses, a poor candidate may be rejected or receive a large radius. Finiteness of the reported numbers alone cannot establish soundness. Fast provenance remains useful for ordinary execution; it is simply a different semantic layer from accepted nearby-status certification.
 
-The current executable checker is a strict-C research prototype using directed rounding and a runtime floating-point-environment probe. The mathematical theorem assumes valid outward bounds; the present binary is not claimed to be a compiler-independent formal proof. A production proof closure should use a validated interval package, MPFR-style directed arithmetic, or a formally verified checker.
+The current executable checker is a strict-C research prototype using directed rounding and a runtime floating-point-environment probe. The mathematical theorem assumes valid outward bounds; the present binary is not claimed to be a compiler-independent formal proof. A production proof closure should use a validated interval package, MPFR-style directed arithmetic, or a formally verified checker. For example, take two copies of $(1,0)$ with right-hand sides $0,1$, $z=(0,1)$ and $x=(M,M)$ for $M>0$. The infinite construction changes the first right-hand side by $M$ and leaves the coefficient fixed. Its first-row cost is $M$, so a zero radius for that construction violates the premises even if all reported bounds are finite.
 
 \paragraph{Semantic stress test.}
 The reproducibility suite contains a fixed $48\times8$ tall full-column-rank family in which one entry of $b$ is perturbed by a relative scale $\varepsilon$. The all-status audit profile behaves as follows:
@@ -682,7 +696,7 @@ The suite also contains the mirror case predicted by Proposition~\ref{prop:statu
 (\eta_{\rm uniq}^+,\eta_{\rm inf}^+,\eta_{\rm inc}^+)
 =(1.08\times10^{-15},\ 6.63\times10^{-16},\ 1.75\times10^{-15})
 \]
-on the reference platform; as above, the trailing digits of the inconsistent coordinate depend on the BLAS/LAPACK build, and the suite checks that all three coordinates stay below $10^{-14}$. Here the profile is intentionally non-discriminating: the source is exactly infinite, yet unique and inconsistent systems both lie in its metric closure. In this case the first numerical left-null candidate makes the verified interval for $y^Tb$ contain zero; the untrusted generator therefore retries working-precision normalized-$b$ tilts and resubmits them to the unchanged checker. This affects candidate availability only, not the soundness argument. The two stress cases are regression tests for the intended semantics rather than bug demonstrations.
+on the reference platform; as above, the trailing digits of the inconsistent coordinate depend on the BLAS/LAPACK build, and the suite checks that all three coordinates stay below $10^{-14}$. Here the profile is intentionally non-discriminating: the source is exactly infinite, yet both unique and inconsistent systems can be reached by arbitrarily small source-relative changes. In this case the first numerical left-null candidate makes the verified interval for $y^Tb$ contain zero; the untrusted generator therefore retries working-precision normalized-$b$ tilts and resubmits them to the unchanged checker. This affects candidate availability only, not the soundness argument. The two stress cases are regression tests for the intended semantics rather than bug demonstrations.
 
 \section{Tangent screening and monotone evidence}\label{sec:secant}
 Let \(T=I-P\) be the tangent projector of the current affine solution set. Choose probe vectors \(\xi_1,\ldots,\xi_s\) and maintain
@@ -700,7 +714,7 @@ a^TZ=a^TT\Xi=g^T\Xi.
 Thus the probe signature sees only the component not explained by the current bundle.
 
 \begin{lemma}[Gaussian idealization]
-If the probe columns are independent standard Gaussian vectors and \(g\neq0\), then each scalar \(g^T\xi_j\) is distributed as \(N(0,\|g\|^2)\), and hence is nonzero almost surely. For \(s\) probes,
+Fix the state and incoming row before sampling, with $g=(I-P)a\ne0$. If the $s\ge1$ probe columns are independent standard Gaussian vectors, then each scalar \(g^T\xi_j\) is distributed as \(N(0,\|g\|^2)\), and hence is nonzero almost surely. For \(s\) probes,
 \[
 \frac{\|a^TZ\|^2}{\|g\|^2}\sim\chi_s^2.
 \]
@@ -710,13 +724,13 @@ If the probe columns are independent standard Gaussian vectors and \(g\neq0\), t
 A fixed linear functional applied to a standard Gaussian vector is Gaussian with variance equal to the squared norm of the functional. Independence gives the chi-square sum.
 \end{proof}
 
-For the production choice $s=2$, the idealized Gaussian model also gives a simple anti-concentration scale. If $\|g\|\ge\gamma>0$, then
+For the production choice $s=2$, the idealized Gaussian model also gives a simple anti-concentration scale. If $\tau\ge0$ and $\|g\|\ge\gamma>0$, then
 \[
 \Pr\{\|a^TZ\|_2\le\tau\}
 \le 1-\exp\!\left(-\frac{\tau^2}{2\gamma^2}\right)
 \le \frac{\tau^2}{2\gamma^2}.
 \]
-This follows because $\chi_2^2$ is exponential with survival function $e^{-t/2}$. The bound is intentionally only an idealized orientation for the screen: the production implementation uses reproducible pseudorandom dense probes rather than a theorem-level Gaussian generator, and no end-to-end failure probability is inferred from it. Correctness is protected by guarded insertion and independent validation.
+This follows because $\chi_2^2$ is exponential with survival function $e^{-t/2}$. The bound is intentionally only an idealized orientation for the screen: the production implementation uses reproducible pseudorandom dense probes rather than a theorem-level Gaussian generator, and no end-to-end failure probability is inferred from it. Correctness is protected by guarded insertion and independent validation. Indeed the joint standard normal density in polar coordinates gives $\int_0^{\tau/\|g\|} r\exp(-r^2/2)\,dr=1-\exp(-\tau^2/(2\|g\|^2))$, including zero at $\tau=0$. Conditioning also works for a direction independent of the current draw. Selecting a row or updating a state using the same probes requires a separate argument before reusing this law.
 
 When a true growth direction \(q=g/\|g\|\) is accepted, the tangent probes are updated by
 \[
@@ -775,8 +789,10 @@ At a high level the production router is:
 \item If the prefix is full rank, perform deterministic compatibility closure.
 \item Otherwise attempt tangent-tail screening with exact guarded growth and adaptive parallel windows.
 \item If tangent screening is unavailable, inconclusive, or numerically grey, use sparse correction plus independent validation.
-\item Treat QRCP/SVD and compressed cores as rank proposals. Raise the deterministic source-rank lower bound only after the formation-provenance condition of Theorem~\ref{thm:rank-provenance} is verified; otherwise escalate to a source-row proposal under the same contract or preserve an unresolved rank interval.
+\item Require Theorem~\ref{thm:rank-provenance} for a claimed increase from rounded compressed, validation or correction rows. Failed provenance alone gives no increase. Check source rows directly, escalate to source factorization or retain an unresolved interval.
 \end{enumerate}
+
+The guarded LU lane checks the source core's conditioning and compatibility, and direct guarded prefix insertion can close before any compressed proposal. A factorized prefix can itself use the formation guard. Source QRCP uses its own rank bands and may test selected rows. The operational interval records the route's evidence under the numerical policy. An exact rank bound and a numerical rank decision at a relative cutoff have different hypotheses. Nearby-status certification addresses a separate question.
 
 The important point is that LU, QRCP, SVD, sketching, and reorthogonalization are subordinate to the same state \(\Bun\). They are mechanisms for answering questions asked by the bundle semantics, not competing central representations.
 
@@ -811,7 +827,7 @@ is mathematically valid. This resembles TSQR, whose binary reduction structure i
 This negative result is useful. Associativity identifies a legal parallel decomposition, but the best computation is not necessarily the most symmetric one. For the present solver, coarse bundle-tree parallelism duplicates too much state work; fine-grained evidence parallelism is better aligned with the information-adaptive objective.
 
 \section{Complexity perspective}
-The exact row insertion costs \(O(nr)\) with an explicit orthonormal normal basis of rank \(r\). A naive full scan can therefore accumulate \(O(mnr)\) work. Tangent screening changes the common case: for a fixed small probe count \(s\), a row can be screened with \(O(sn)\) work, while exact \(O(nr)\) projection is paid only for candidate growth or grey-zone rows. In a rank-deficient or highly redundant tall system, the expensive insertion count is bounded by the number of actual growth events.
+At rank $r$ an explicit basis projection costs $O(nr)$ in addition to reading the row. A screen with $s$ probes costs $O(sn)$. Let $q$ count actual screen evaluations, including stale-window rescans, $h$ the number of guarded attempts, including rejections, grey outcomes and retries, and $r_{\max}$ the largest rank visited. The scan and projection work is $O(qsn+hn(1+r_{\max}))$. With one screen per row and positive maximum rank this becomes $O(msn+hnr_{\max})$. Many suspicious rows can pass to projection and then prove redundant, so successful growth alone cannot bound $h$. Factorizations, formation checks and validation carry separate costs.
 
 The sparse correction route has an input scan plus a small core whose dimension tracks the remaining defect, while the full-rank route reduces the problem to one square core plus deterministic closure. Thus no single asymptotic formula describes every branch. A useful summary is that the router attempts to keep the dominant tall-system work near one or a few passes over \(A\), plus polynomial work in the discovered rank or remaining defect, escalating to more general rank-aware factorization only when the numerical geometry requires it.
 
@@ -934,11 +950,10 @@ The equivalence-orbit battery contains 8,335 property checks exercising the C
 implementation with no hard failure. It includes row permutation, signed
 dyadic row scaling, dependent-row
 extension, coordinate transformations, status-profile transformations, and a
-minimal cancellation counterexample. Its 155 recorded diagnostics are
-explicitly classified as representation-sensitive affine translations and
-match the contradiction policy analyzed in
-Proposition~\ref{prop:translation-threshold}; they are not hidden hard
-failures.
+minimal cancellation counterexample. Its 155 diagnostics record sensitivity to
+affine translations. Proposition~\ref{prop:translation-threshold} describes
+one possible mechanism under fixed-prefix assumptions. The recorded counts
+do not identify the decisive gate for each run.
 
 The focused certificate battery contains 2,271 checks and zero failure. It
 covers independent signed row scalings through $2^{\pm1000}$, compatible and
@@ -976,10 +991,10 @@ level.  The certified layer was never exposed to this: it is compiled without
 input, which is the intended division of trust rather than a coincidence.
 
 \item The executable certificate checker is a strict-C research prototype. Scaled LASSQ-style norms and exponent-framed contractions greatly enlarge the tested binary64 range, but the theorem still assumes valid outward arithmetic bounds. Compiler-independent proof closure requires validated interval arithmetic, MPFR-style directed arithmetic, or formal verification of the checker. We note explicitly which compiler mechanism the contract rests on: GCC does not implement \texttt{\#pragma STDC FENV\_ACCESS} and silently ignores it, so the directed-rounding contract is enforced by \texttt{-frounding-math}. That flag makes the compiler honour the dynamic rounding mode but does not forbid floating-point contraction: under the GCC and clang defaults, an FMA-capable target may fuse $a\cdot b+c$ into one instruction with a single rounding. Every such site in the strict kernels is exact or an upward-rounded sum of non-negative terms, so fusion cannot make an accepted bound unsound, but it made the reported $\eta_S^+$ depend on the build target in their last bits. The strict kernels are therefore compiled with \texttt{-ffp-contract=off}, and the build fails if an FMA-capable compilation of those sources with the same flags emits a fused multiply-add. Portability of the checker to toolchains providing neither mechanism has not been established. Separate compilation of the fast and strict kernels is likewise necessary but not sufficient, because FTZ/DAZ are runtime MXCSR state that a \texttt{-ffast-math} link can set process-wide at load time; the build now verifies at run time that loading the fast library leaves the floating-point mode and subnormal behaviour unchanged, since otherwise the subnormal-range checks of \cref{sec:statuscert} would pass vacuously.
-\item The three status sets are not topologically separated in the rowwise relative metric. Under Proposition~\ref{prop:status-closures}, an exactly infinite compatible system with nonzero augmented rows satisfies $d_{\rm uniq}=d_{\rm inf}=d_{\rm inc}=0$; even an exactly unique tall compatible system has both $d_{\rm uniq}=0$ and $d_{\rm inc}=0$. Thus no profile coordinate is a general confidence margin for the source status. Nonzero separation is local and stratum dependent, arising only when a compatibility or rank condition relevant to the target class cannot be repaired arbitrarily cheaply. In addition, the reported coordinates are generator-dependent upper bounds, so their ordering is comparative diagnostic information rather than a certified ordering of exact distances.
+\item The three status sets are not topologically separated in the source-relative rowwise perturbation measure. Under Proposition~\ref{prop:status-closures}, an exactly infinite compatible system with $m\ge n$ and nonzero augmented rows satisfies $d_{\rm uniq}=d_{\rm inf}=d_{\rm inc}=0$; even an exactly unique tall compatible system with nonzero augmented rows has both $d_{\rm uniq}=0$ and $d_{\rm inc}=0$. Thus no profile coordinate is a general confidence margin for the source status. Nonzero separation is local and stratum dependent, arising only when a compatibility or rank condition relevant to the target class cannot be repaired arbitrarily cheaply. In addition, the reported coordinates are generator-dependent upper bounds, so their ordering is comparative diagnostic information rather than a certified ordering of exact distances.
 \item Certificate generation is not cheap in the current post-hoc implementation. The all-status profile deliberately attempts up to three generators, and normalized augmented-row generation plus independent verification add proof work. No current timing claim is made for this optional audit path.
 \item The LAPACK comparison is contextual: DGELSY solves a more general least-squares and minimum-norm problem. Specialized sparse, graph, iterative, and structured methods can be much faster.
-\item Exact affine coordinate translations preserve the mathematical solution set, but the fast contradiction policy is intentionally representation-scaled and therefore not affine-translation invariant. Proposition~\ref{prop:translation-threshold} gives explicit per-row sufficient conditions for preservation and guaranteed loss of contradiction evidence along dyadic translation rays. The remaining 155 PBT diagnostics are retained as measurements of this declared policy boundary rather than as unexplained numerical exceptions.
+\item Exact translation bijects solution sets. Proposition~\ref{prop:translation-threshold} treats one exactly dependent row after a fixed prefix. Near dependence introduces an additional residual term. A new routing or rounding decision can change the observed outcome.
 \item Performance is platform dependent. The timing observations come from one named Intel Core Ultra 9 laptop, one software stack, single-thread OpenMP and BLAS, and fixed inputs. They are not portable speed guarantees. On that machine the square cases are at parity with DGESV, while the router is slower than DGELSY on the three moderate or large underdetermined cases. The argument in those regimes is the classification output and rank interval, not wall time.
 \end{enumerate}
 
@@ -988,7 +1003,7 @@ The affine-bundle representation turns a general linear equality system into a s
 
 The central semantic distinction is the separation of fast numerical classification from exact nearby-status certification. The router may use deterministic or randomized mechanisms and may remain unresolved near a rank transition. Certification does not attempt to prove every routing branch backward stable. Instead, untrusted generators attempt three typed objects, and a small independent checker reconstructs nearby exact systems: a full-column-rank compatible system for uniqueness, a compatible system with an explicit nonzero null direction for infinitely many solutions, or an inconsistent system with an explicit left-null contradiction. The checker computes every accepted radius itself and exports the three-coordinate profile without asking the router which type should be visible. Consequently, replacement of an internal sketch, factorization, or route does not alter the soundness theorem as long as accepted proof objects obey the same contract.
 
-The regression and adversarial experiments support this separation. The equivalence-orbit battery reports 8,335 checks with no hard failure. Its 155 explicitly labelled affine-translation cases are quantitatively tied to the contradiction-policy threshold of Proposition~\ref{prop:translation-threshold}, rather than retained as unexplained exceptions. A separate focused battery has 2,271 checks and zero failure, including independent signed dyadic row scalings through $2^{\pm1000}$ and high-precision shadow checks of the constructive inconsistency radius. The immutable laptop package contributes 29 valid row-level classification records and deliberately mixed performance results across tall, square, wide, rank-deficient, inconsistent, and near-transition inputs. Reuse of already computed factors as untrusted certificate candidates has begun: the unique and infinite generators share one least-squares solve, and the tall inconsistency scan reuses one pivoted QR factorization. Because generators are untrusted, such sharing leaves the soundness theorem unchanged. The remaining engineering work is broader factor reuse and replacement of the strict-C interval prototype by a stronger validated arithmetic backend. The mathematical and empirical claims remain restricted to general linear equality classification in the tested dense regimes.
+The regression and adversarial experiments support this separation. The equivalence-orbit battery reports 8,335 checks with no hard failure. Its 155 affine-translation diagnostics require separate trace analysis for whole-run attribution. A separate focused battery has 2,271 checks and zero failure, including independent signed dyadic row scalings through $2^{\pm1000}$ and high-precision shadow checks of the constructive inconsistency radius. The immutable laptop package contributes 29 valid row-level classification records and deliberately mixed performance results across tall, square, wide, rank-deficient, inconsistent, and near-transition inputs. Reuse of already computed factors as untrusted certificate candidates has begun: the unique and infinite generators share one least-squares solve, and the tall inconsistency scan reuses one pivoted QR factorization. Because generators are untrusted, such sharing leaves the soundness theorem unchanged. The remaining engineering work is broader factor reuse and replacement of the strict-C interval prototype by a stronger validated arithmetic backend. The mathematical and empirical claims remain restricted to general linear equality classification in the tested dense regimes.
 
 \appendix
 
