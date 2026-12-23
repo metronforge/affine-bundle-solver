@@ -196,16 +196,16 @@ certificate verification. Sensitivity changes operational interpretation, not th
 exact source mathematics or the nearby-certificate theorem.
 
 \subsection{Public operations and evidence boundaries}
-The public C interface selects an operation by the function called, rather than
-by a FAST, CERTIFIED, or AUDIT switch.  \texttt{bsolve(A,b,policy,x,result)}
-computes a numerical least-squares/minimum-norm candidate \(x\) and reports
-operational evidence.  \texttt{bsolve\_ex} performs that same operation with a
-versioned \texttt{BSSolveOptionsV1} containing the numerical routing controls;
-the ordinary function uses its documented deterministic defaults.  The
-operational policy remains a separate input because it defines how numerical
-evidence is interpreted, rather than how the routing controls are executed.
+The public solver \texttt{bsolve} first obtains the router's
+classification and diagnostics. Write $x_{\rm route}$ for its internal
+solution witness when available. The routine then reconstructs a separate
+least-squares candidate $x_{\rm out}$ in the caller's buffer using DGELSY
+on the original scale with \texttt{rcond} $=10^{-12}$. Row normalization in the
+router can preserve a direction that this reconstruction drops.
+The same distinction applies to \texttt{bsolve\_ex}, whose
+\texttt{BSSolveOptionsV1} controls routing separately from the policy.
 
-Two operations consume a caller-supplied finite \(x\).  The stateless
+Two operations take a finite vector $x$ supplied by the caller. The stateless
 \texttt{abs\_check\_candidate} operation on \(A,b,x\), a policy, and a result
 never invokes a router or reconstructs a solution.  It returns outward bounds
 \texttt{max\_abs\_residual\_up} and
@@ -240,17 +240,29 @@ At system level the fast API reports
 \[
  \mathcal R=(S,C,[r_-,r_+],\eta_x),
 \]
-where $S$ is a finite-precision status, $C\in\{\text{deterministic},\text{randomized},\text{unresolved}\}$ is epistemic strength, $[r_-,r_+]$ is the supported numerical-rank interval, and $\eta_x$ is a fixed-solution quality quantity when a deterministic unique numerical witness is exported. For a candidate $x$ the implemented quantity is
+where $S$ is a finite-precision status, $C\in\{\text{deterministic},\text{randomized},\text{unresolved}\}$ is epistemic strength, $[r_-,r_+]$ is the supported numerical-rank interval, and $\eta_x$ in this tuple is the router diagnostic for $x_{\rm route}$ on deterministic \textsc{unique} results. For a candidate $x$ the implemented quantity is
 \[
 \eta_x(x)=\max_i
 \frac{|a_i^Tx-b_i|}{|b_i|+\|a_i\|_2\|x\|_2}.
 \]
+A zero residual with zero denominator contributes zero. In particular, if
+$x=0$ and $b_i=0$, no correction is needed in that row.
 For each row this is the minimal mixed rowwise $2$-norm backward error for fixed $x$ under
 \[
 \|\Delta a_i\|_2\le\eta\|a_i\|_2,
 \qquad |\Delta b_i|\le\eta|b_i|,
 \]
-by Cauchy--Schwarz with equality attained by a coefficient correction parallel to $x$. This quantity is not a componentwise Oettli--Prager bound and is not identified with the exact-status radius introduced below. The public implementation exports a deterministic unique result only after the final source-level closure path satisfies the declared quality threshold $\eta_x\le10^{-14}$; otherwise it returns an unresolved status. For unresolved outputs no unique solution witness is asserted and the solution-quality diagnostics are NaN.  The same absence rule applies to \textsc{inconsistent}: an incompatibility verdict has no solution witness, so the public meta API exports the solution/reference-solution error field as NaN (while a residual-style incompatibility diagnostic may remain finite).
+by Cauchy--Schwarz, with the coefficient correction along $x$ when $x\ne0$.
+For $x=0$ only the right-hand side matters. This mixed error differs from
+both a componentwise bound and the exact-status radius below.
+The default deterministic \textsc{unique} gate requires the router's
+$\eta_x(x_{\rm route})\le10^{-14}$. This value appears in
+\texttt{router\_meta[10]} and the legacy \texttt{eta\_x} field.
+To obtain an outward bound for $x_{\rm out}$, pass the actual output buffer
+to \texttt{abs\_check\_candidate}. For $A=\operatorname{diag}(1,2^{-50})$
+and $b=(1,2^{-50})^T$, a router witness $(1,1)^T$ has zero error while
+a reconstructed $(1,0)^T$ has error $1/2$. The returned vector can depend
+on the numerical backend. For unresolved outputs no unique solution witness is asserted and the solution-quality diagnostics are NaN.  The same absence rule applies to \textsc{inconsistent}: an incompatibility verdict has no solution witness, so the public meta API exports the solution/reference-solution error field as NaN (while a residual-style incompatibility diagnostic may remain finite).
 
 The numerical labels \textsc{infinite} and \textsc{inconsistent} should therefore be read as underdetermined and incompatible under the declared finite-precision policy. Exact-source status requires a separate proof about the original source; acceptance of a nearby-status object does not provide that proof. Randomized rank closure obeys the a-priori dimensional upper bound $r_+\le\min(m,n)$. A compatibility residual becomes operational contradiction evidence only after dependence has itself been resolved, and compressed or sketched residuals may reject a candidate or trigger escalation but are not promoted directly to source-level inconsistency.
 
@@ -849,7 +861,11 @@ The reference machine is identified in the metadata as
 physical and 22 logical cores. The run used Python 3.13.5, NumPy 2.5.3, and
 SciPy 1.18.1. OpenMP and every observed BLAS pool were limited to one thread.
 There were three process warm-ups, one case warm-up, and 11 timed calls per
-router and comparator. Tables report medians of the raw timings; dispersion is
+router and comparator. The router timer covers the Python wrapper calling
+\texttt{bsolve\_router\_meta\_api} with a null reference vector. It measures
+classification and metadata. The extra DGELSY reconstruction in \texttt{bsolve},
+candidate checking and nearby-status certification are outside this interval.
+Tables report medians of the raw timings; dispersion is
 the median absolute deviation. Every ratio below is comparator time divided by
 router time.
 
@@ -908,12 +924,14 @@ when the current evidence cannot separate dependence from growth.
 \subsection{Machine-scoped timing observations}
 \Cref{tab:reference-timings} gives selected row-level observations. They are
 properties of the named laptop, build, inputs, and single-thread protocol.
+Here router time always means classification time.
 They do not establish performance on another platform.
 
 \begin{table}[ht]
 \centering
-\caption{Selected medians from the immutable laptop package. Times are
-milliseconds and ratio means comparator/router.}
+\caption{Classification only (\texttt{bsolve\_router\_meta\_api}).
+Selected laptop medians in milliseconds. Each ratio divides comparator time
+by classification time.}
 \label{tab:reference-timings}
 \small
 \begin{tabular}{lrrrr}
@@ -997,7 +1015,7 @@ The affine-bundle representation turns a general linear equality system into a s
 
 The central semantic distinction is the separation of fast numerical classification from exact nearby-status certification. The router may use deterministic or randomized mechanisms and may remain unresolved near a rank transition. Certification does not attempt to prove every routing branch backward stable. Instead, untrusted generators attempt three typed objects, and a small independent checker reconstructs nearby exact systems: a full-column-rank compatible system for uniqueness, a compatible system with an explicit nonzero null direction for infinitely many solutions, or an inconsistent system with an explicit left-null contradiction. The checker computes every accepted radius itself and exports the three-coordinate profile without asking the router which type should be visible. Consequently, replacement of an internal sketch, factorization, or route does not alter the soundness theorem as long as accepted proof objects obey the same contract.
 
-The regression and adversarial experiments support this separation. The equivalence-orbit battery reports 8,335 checks with no hard failure. Exact inspection of stored translations leaves 128 unattributed discrepancies. A separate 2,699-check battery includes 428 independent witness tests with no accepted underestimate. The immutable laptop package contributes 29 valid row-level classification records and deliberately mixed performance results across tall, square, wide, rank-deficient, inconsistent, and near-transition inputs. Reuse of already computed factors as untrusted certificate candidates has begun: the unique and infinite generators share one least-squares solve, and the tall inconsistency scan reuses one pivoted QR factorization. Because generators are untrusted, such sharing leaves the soundness theorem unchanged. The remaining engineering work is broader factor reuse and replacement of the strict-C interval prototype by a stronger validated arithmetic backend. The mathematical and empirical claims remain restricted to general linear equality classification in the tested dense regimes.
+The regression and adversarial experiments support this separation. The equivalence-orbit battery reports 8,335 checks with no hard failure. Exact inspection of stored translations leaves 128 unattributed discrepancies. A separate 2,699-check battery includes 428 independent witness tests with no accepted underestimate. The immutable laptop package times classification without output reconstruction and contributes 29 valid row-level records and deliberately mixed performance results across tall, square, wide, rank-deficient, inconsistent, and near-transition inputs. Reuse of already computed factors as untrusted certificate candidates has begun: the unique and infinite generators share one least-squares solve, and the tall inconsistency scan reuses one pivoted QR factorization. Because generators are untrusted, such sharing leaves the soundness theorem unchanged. The remaining engineering work is broader factor reuse and replacement of the strict-C interval prototype by a stronger validated arithmetic backend. The mathematical and empirical claims remain restricted to general linear equality classification in the tested dense regimes.
 
 \appendix
 

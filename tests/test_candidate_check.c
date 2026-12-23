@@ -1,4 +1,5 @@
 #include <affine_bundle/candidate_check.h>
+#include <affine_bundle/solve.h>
 #include <assert.h>
 #include <fenv.h>
 #include <math.h>
@@ -15,8 +16,45 @@ static int check(const double *A, const double *b, const double *x, int m, int n
     return abs_check_candidate(A, b, x, m, n, policy, result);
 }
 
+/* DGELSY may drop the small direction even when the normalized router
+   retains it. Evaluate the actual returned vector on the two original rows. */
+static int check_solve_output(void)
+{
+    BSOperationalPolicyV1 policy;
+    bs_default_operational_policy(&policy);
+    const double A[] = {1, 0, 0, 0x1p-50}, b[] = {1, 0x1p-50};
+    double x[2];
+    BSSolveResultV1 route;
+    BSCandidateCheckResultV1 result;
+    bs_init_solve_result(&route);
+    bs_init_candidate_check_result(&result);
+    if (bsolve(A,b,2,2,&policy,x,&route) != BS_SOLVE_OK ||
+        route.operational_status != ABS_STATUS_UNIQUE ||
+        route.operational_certainty != ABS_CERTAINTY_DETERMINISTIC ||
+        route.router_meta[ABS_OUT_RANK_LO] != 2 || route.router_meta[ABS_OUT_RANK_HI] != 2 ||
+        !(route.router_meta[ABS_OUT_BERR] >= 0 &&
+          route.router_meta[ABS_OUT_BERR] <= policy.quality_threshold)) return 1;
+    if (check(A,b,x,2,2,&policy,&result) != BS_CANDIDATE_CHECK_OK) return 1;
+    /* The positive diagonal factors cancel from each row quotient. */
+    long double exact = fmaxl(fabsl(x[0]-1.L), fabsl(x[1]-1.L)) /
+                        (1.L + hypotl(x[0], x[1]));
+    double up = result.mixed_backward_error_up;
+    printf("route=%g output=(%g,%g) independent=%Lg upper=%g\n",
+           route.router_meta[ABS_OUT_BERR],x[0],x[1],exact,up);
+    if (!isfinite(up) || !isfinite(exact) || up < exact ||
+        up - exact > 8e-15L ||
+        result.verdict != (up <= policy.quality_threshold ?
+            BS_CANDIDATE_WITHIN_QUALITY_BOUND : BS_CANDIDATE_NOT_ESTABLISHED)) return 1;
+    const double zero[] = {0, 0};
+    if (check(A,zero,zero,2,2,&policy,&result) != BS_CANDIDATE_CHECK_OK ||
+        result.mixed_backward_error_up != 0 || result.max_abs_residual_up != 0 ||
+        result.verdict != BS_CANDIDATE_WITHIN_QUALITY_BOUND) return 1;
+    return 0;
+}
+
 int main(void)
 {
+    if (check_solve_output()) return 1;
     BSOperationalPolicyV1 policy;
     bs_default_operational_policy(&policy);
 

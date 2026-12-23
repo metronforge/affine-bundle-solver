@@ -82,7 +82,15 @@ fail_e=math.log2(fail_rhs)
 rows=[]
 for e in range(24,35):
     c=np.ldexp(c0,e); bt=b-A@c; xt=x-P@c
-    rows.append({'exp':e,'scale':float(2.0**e),'router':router(A,bt,xt)})
+    shifted_beta = bt[2] / np.linalg.norm(A[2])
+    canonical = float(tc * (1 + abs(shifted_beta) + np.linalg.norm(xt)))
+    transported = float(tc * (1 + abs(shifted_beta) + np.linalg.norm(x-c)))
+    decisions = stream_decisions(A, bt)
+    if canonical != transported or decisions != [1, 1, -1 if abs(rho) > canonical else 0]:
+        raise AssertionError((e, canonical, transported, decisions))
+    rows.append({'exp':e, 'scale':float(2.0**e), 'router':router(A,bt,xt),
+                 'canonical_threshold':canonical, 'transported_threshold':transported,
+                 'stream_decisions':decisions})
 out={'tc':tc,'rho':float(rho),'K':float(K),'B0':float(B0),
      'sufficient_preservation_scale_formula':'(|rho|/tc - B0)/K',
      'guaranteed_gate_failure_scale_formula':'(|rho|/tc - 1 + |beta| + ||x||_2)/K',
