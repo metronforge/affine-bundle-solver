@@ -39,7 +39,7 @@ jobs:
       - name: Build the umbrella module and all its imports
         run: |
           lean --version
-          lake exe cache get Mathlib.Analysis.InnerProductSpace.PiL2
+          lake exe cache get Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual Mathlib.Analysis.SpecialFunctions.Log.Base
           lake build
           git diff --exit-code -- lean-toolchain lake-manifest.json
       - name: Check registered results, module coverage and transitive axioms
