@@ -82,6 +82,29 @@ integer control gives (8,8), and the seed-17 mirror gives (4,4).
 The five perturbations reproduce the scale bounds in the paper. Last
 digits of numerical proposals are backend-dependent.
 
+## Public contract and timing checks
+
+On the diagonal control in [#71](https://github.com/metronforge/affine-bundle-solver/issues/71)
+the default route returned deterministic UNIQUE with interval [2,2] and
+zero router error. The output buffer held (1,0). The independent quotient
+and the public checker both gave 0.5. The regression uses the actual buffer,
+since another backend can retain the smaller direction. An all-zero
+candidate with zero RHS gave zero error.
+
+The [recorded timer](https://github.com/metronforge/affine-bundle-solver/blob/67eef1fbda6f7486357cba200f01c9f355ac854a/experiments/synthetic_bench.py#L1126-L1145)
+calls `bsolve_router_meta_api`. Both archived SHA-256 checks passed. We
+recomputed the two medians, the two median absolute deviations and the
+ratio of comparator to router median time for all 29 rows from 11 samples per side.
+All five printed timing rows matched after rounding to three decimals.
+No new timings were collected.
+
+For [#73](https://github.com/metronforge/affine-bundle-solver/issues/73),
+the kernel control in #109 was retained. Both stream runs grew then
+detected a contradiction. Across all 11 full-rank shifts, the thresholds
+coincided. The third insertion was contradictory through exponent 30 and
+redundant from 31 through 34. This control does not attribute any of the
+128 discrepancies above to a particular policy decision.
+
 ## Reproduction
 
 ```sh
@@ -91,9 +114,10 @@ python3 tests/test_verifier_adversarial.py
 python3 tests/test_status_profile_semantics.py
 python3 tests/pbt_certificate_equivariance.py --strict --output /tmp/certificates.json
 python3 tests/pbt_equivalence_orbits.py --strict --output /tmp/orbits.json
+python3 experiments/affine_translation_policy_gate.py --check-only
 python3 tests/check_paper_claims.py
 cmake -S . -B build -DABS_BUILD_TESTING=ON -DABS_BLAS=scipy-openblas
-cmake --build build --target abs_infinite_fastpath_test abs_verifier_bounds_test \
+cmake --build build --target abs_candidate_check_test abs_infinite_fastpath_test abs_verifier_bounds_test \
   abs_unique_verifier_rows_test abs_range_rounding_test abs_range_rounding_negative
-ctest --test-dir build -R 'infinite_fastpath|verifier_bounds|unique_verifier_rows|range_rounding' --output-on-failure
+ctest --test-dir build -R 'test_candidate_check$|infinite_fastpath|verifier_bounds|unique_verifier_rows|range_rounding' --output-on-failure
 ```

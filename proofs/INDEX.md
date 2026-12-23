@@ -1,8 +1,8 @@
 # Proof index
 
-[Reviewed manuscript at 93f4ef9a](https://github.com/metronforge/affine-bundle-solver/blob/93f4ef9ac342cbd8465b069fb6f39d15c1a923fe/paper.tex) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84)
+[Reviewed manuscript at 13f12ece](https://github.com/metronforge/affine-bundle-solver/blob/13f12ece28ed6e5980c7538bad1b70819cf06543/paper.tex) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84)
 
-Manuscript SHA-256 `05bc0df18b46af89b2fabf39bfdb8f4e62e8c0e2adff1638a5ae8a83f5fda153`
+Manuscript SHA-256 `a79baa05a0857f2d08411502614d1f33a5b693c36903e099c9a05ef4f18bdb90`
 
 The foundation uses finite row and column types, real scalars and Euclidean norms.
 It admits empty dimensions. Geometry uses any finite-dimensional real inner product space V,
