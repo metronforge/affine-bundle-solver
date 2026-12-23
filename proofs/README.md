@@ -1,6 +1,6 @@
 # ABS proofs in Lean 4
 
-[Proof index](INDEX.md) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84) · [Proof CI](../.github/workflows/proofs.yml)
+[Proof index](INDEX.md) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84) · [Proof CI](../.github/workflows/proofs.yml) · [Verification record and CI run](https://github.com/metronforge/affine-bundle-solver/issues/84#issuecomment-7975348102)
 
 The project models rectangular real systems, including empty index types.
 [ABS/System.lean](ABS/System.lean) defines the solution set, Euclidean rows and
@@ -15,7 +15,10 @@ space. A covering list of rows connects the result to the matrix solution set.
 [Screening](ABS/Screening.lean) proves monotone redundancy and deterministic
 probe updates. [Translation](ABS/Translation.lean) proves the corrected
 fixed-prefix bounds from [#73](https://github.com/metronforge/affine-bundle-solver/issues/73).
-The [index](INDEX.md) keeps manuscript 3.1 pending until the text agrees.
+The canonical representative after translation uses the projected shift. A
+transported solution may have a nonzero kernel component, even for a pure
+kernel shift. The bounds concern one dependent row with a fixed prefix.
+Attribution of individual solver outcomes requires separate traces (#74).
 
 [Operator](ABS/Operator.lean) defines the induced Euclidean and Frobenius norms.
 [TwoPass](ABS/TwoPass.lean) proves Lemma 3.3 for the computed column space.
@@ -28,6 +31,22 @@ includes a counterexample at zero margin.
 direction under independent standard Gaussian draws. The exact two-probe
 probability comes from integrating the joint density over a disk. The proof
 does not cover selection based on the same draw or the production generator.
+
+[Cost](ABS/Cost.lean) takes the maximum relative Euclidean change of augmented
+rows. A changed zero row has infinite cost. [Primal](ABS/Primal.lean) constructs
+UNIQUE and INFINITE systems, and [Dual](ABS/Dual.lean) constructs INCONSISTENT
+systems. [Soundness](ABS/Soundness.lean) combines the three witnesses in
+Theorem 4.2. Valid enclosures are premises. The conclusion concerns a nearby
+system, which can have a different status from the input. [Scaling](ABS/Scaling.lean)
+covers signed rescaling on the active support. [Closure](ABS/Closure.lean)
+proves the zero infima under the dimension and support hypotheses in 4.3.
+
+[Examples](ABS/CertificateExamples.lean) include the false zero-radius case
+from [#69](https://github.com/metronforge/affine-bundle-solver/issues/69).
+The real bound there is strictly positive. Fixing the arithmetic and
+[qualifying the IEEE 754 checker](https://github.com/metronforge/affine-bundle-solver/issues/70)
+remain separate. The extension in [#82](https://github.com/metronforge/affine-bundle-solver/issues/82)
+is outside this proof.
 
 These results describe exact mathematics. Neither the operational classifier
 nor the floating-point checker is verified here. Building the C library has
@@ -44,11 +63,11 @@ lean --version
 lake exe cache get \
   Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual \
   Mathlib.Analysis.SpecialFunctions.Log.Base Mathlib.Analysis.InnerProductSpace.Spectrum \
-  Mathlib.LinearAlgebra.Matrix.Rank \
+  Mathlib.LinearAlgebra.Matrix.Rank Mathlib.LinearAlgebra.Matrix.Block \
   Mathlib.Probability.Distributions.Gaussian.Real Mathlib.Analysis.SpecialFunctions.PolarCoord \
   Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 lake build
-lake env python3 check/check.py
+lake env python3 check/check.py --final
 lake env python3 check/test_audit.py
 git diff --exit-code -- lean-toolchain lake-manifest.json
 ```
@@ -78,7 +97,7 @@ change. A Lean upgrade also requires updating the matching archive digest in CI.
 ## What the audit checks
 
 The audit checks the signatures of completed manuscript claims and their indexed
-results in the foundations, geometry, rank and screening sections. It compares
+results in the foundations, geometry, rank, screening, certificate and closure sections. It compares
 the local Lean sources against the modules imported by `ABS` in the built
 environment. The audit script itself lives outside that
 library. It walks each project constant and its dependencies with Lean's
@@ -87,7 +106,7 @@ library. It walks each project constant and its dependencies with Lean's
 `sorryAx` from a placeholder fails the job. The negative controls use
 temporary files and check the actual rejection reasons.
 
-For [final review #104](https://github.com/metronforge/affine-bundle-solver/issues/104),
-run `lake env python3 check/check.py --final`. This also requires every
+CI runs `lake env python3 check/check.py --final` for changes to the proofs,
+workflow or manuscript. This requires every
 manuscript entry to be checked and the current manuscript digest to match.
-It is expected to fail while the index contains pending results.
+Use the default mode locally to inspect a work in progress.

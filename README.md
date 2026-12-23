@@ -16,6 +16,19 @@ source requires independent evidence and remains UNKNOWN in ordinary solver call
 
 ---
 
+## Machine-checked mathematics
+
+The [proof index](proofs/INDEX.md) maps Definition 2.1 and the ten results
+in the manuscript to Lean 4 declarations and their hypotheses.
+See the [clean build and audit instructions](proofs/README.md) and
+[verification record with the CI run](https://github.com/metronforge/affine-bundle-solver/issues/84#issuecomment-7975348102).
+
+Theorem 4.2 proves a nearby-system guarantee over the reals given valid local
+bounds. Producing these bounds in IEEE 754 arithmetic remains under
+[#69](https://github.com/metronforge/affine-bundle-solver/issues/69) and
+[#70](https://github.com/metronforge/affine-bundle-solver/issues/70).
+The native library builds independently of Lean.
+
 ## What it does
 
 The solver state is an **affine bundle** `B = (R, ℓ)` — a subspace of accepted
