@@ -35,6 +35,7 @@
 #include "bsolver_core.c"
 #undef main
 #include <float.h>
+#include <limits.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -222,17 +223,32 @@ static int bs_check_certified(BState*s,const double*a0,double beta0,double tolco
     return 2;
 }
 
-static Result solve_auto_qr(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,int stall_limit,uint64_t seed,int do_full_residual,int allow_corefast);
-static Result solve_global_qr(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual);
+/* Borrowed for one synchronous call. Every successful route records its
+   own witness at the point where it computes the reference error, before
+   freeing local storage. A subsequent accepted repair replaces both. */
+typedef struct {
+    const double *reference;
+    double *candidate;
+} RouteVectors;
+
+static double route_relx(const double *x, RouteVectors vectors, int n)
+{
+    if (vectors.candidate)
+        memcpy(vectors.candidate, x, (size_t)n * sizeof(*x));
+    return relxerr(x, vectors.reference, n);
+}
+
+static Result solve_auto_qr(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,int stall_limit,uint64_t seed,int do_full_residual,int allow_corefast);
+static Result solve_global_qr(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual);
 void bsolve_seq_api(const double*A,const double*b,const double*xt,int m,int n,double*out){ fill_out(solve_seq(A,b,xt,m,n),out); }
 void bsolve_lapack_api(const double*A,const double*b,const double*xt,int m,int n,double*out){ fill_out(solve_lapack(A,b,xt,m,n),out); }
 /* The historical sketch-only kernel remains available to the embedded benchmark,
    but exported production APIs are provenance-gated. */
-void bsolve_fast_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){ fill_out(solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,1,(uint64_t)seed,full,0),out); }
+void bsolve_fast_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){ fill_out(solve_auto_qr(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,1,(uint64_t)seed,full,0),out); }
 
 static int compat_scan_fused(const double*A,const double*b,const double*x,int m,int n,double tc,double*rr_out);
 static int reset_source_guarded(BState*s,const double*A,const double*b,int m,int n,double tc);
-static int source_qrcp_trusted(const double*A,const double*b,const double*xt,int m,int n,double tc,Result*R);
+static int source_qrcp_trusted(const double*A,const double*b,RouteVectors xt,int m,int n,double tc,Result*R);
 static int source_closure_no_growth(BState*s,const double*A,const double*b,int m,int n,double tc,double*rr_out);
 
 
@@ -287,7 +303,7 @@ static int reset_source_guarded(BState*s,const double*A,const double*b,int m,int
     g_source_rank_lo=s->r;g_source_rank_hi=n;return 2;
 }
 
-void bsolve_auto_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,int stall,unsigned long long seed,int full,double*out){fill_out(solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,stall,(uint64_t)seed,full,0),out);}
+void bsolve_auto_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,int stall,unsigned long long seed,int full,double*out){fill_out(solve_auto_qr(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,stall,(uint64_t)seed,full,0),out);}
 
 extern void dgeqp3_(int*,int*,double*,int*,int*,double*,double*,int*,int*);
 extern void dorgqr_(int*,int*,int*,double*,int*,double*,double*,int*,int*);
@@ -409,7 +425,7 @@ extern void dtrcon_(char*,char*,char*,int*,double*,int*,double*,double*,int*,int
    after the first representative and therefore do not gain rank by multiplicity.
    Return 1 if the source policy resolves rank/status, 0 if it remains unresolved,
    -1 on backend failure. */
-static int source_qrcp_policy(const double*A,const double*b,const double*xt,
+static int source_qrcp_policy(const double*A,const double*b,RouteVectors xt,
                                int m,int n,double tc,Result*R,
                                double dependence,double growth,double quality){
     g_source_qrcp_calls++;
@@ -467,7 +483,7 @@ static int source_qrcp_policy(const double*A,const double*b,const double*xt,
         if(!x0){free(AT);free(yn);free(jpvt);free(tau);free(work);return -1;}
         int bad=compat_scan_fused(A,b,x0,m,n,tc,&rr);
         R->cls=bad?CLS_INCONSISTENT:CLS_INFINITE;R->rank=0;R->fallback=1;
-        R->accepted_random=0;R->relres=rr;R->relx=relxerr(x0,xt,n);R->sec=now_sec()-t0;
+        R->accepted_random=0;R->relres=rr;R->relx=route_relx(x0,xt,n);R->sec=now_sec()-t0;
         free(x0);free(AT);free(yn);free(jpvt);free(tau);free(work);return 1;
     }
 
@@ -529,12 +545,12 @@ static int source_qrcp_policy(const double*A,const double*b,const double*xt,
     }
     R->cls=bad?CLS_INCONSISTENT:(r==n?CLS_UNIQUE:CLS_INFINITE);
     R->rank=r;R->fallback=1;R->accepted_random=0;R->relres=rr;
-    R->relx=relxerr(x,xt,n);R->sec=now_sec()-t0;
+    R->relx=route_relx(x,xt,n);R->sec=now_sec()-t0;
     free(x);free(Rt);free(coef);free(work3);free(work2);free(Ksel);free(Keps);free(Rw);free(ipivw);free(AT);free(yn);free(jpvt);free(tau);free(work);
     return 1;
 }
 
-static int source_qrcp_trusted(const double*A,const double*b,const double*xt,
+static int source_qrcp_trusted(const double*A,const double*b,RouteVectors xt,
                                int m,int n,double tc,Result*R){
     return source_qrcp_policy(A,b,xt,m,n,tc,R,BS_DEP_THR,BS_GROW_THR,BS_QUALITY_THR);
 }
@@ -557,7 +573,7 @@ static int source_closure_no_growth(BState*s,const double*A,const double*b,int m
     return 1;
 }
 
-static Result solve_auto_qr(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,int stall_limit,uint64_t seed,int do_full_residual,int allow_corefast){
+static Result solve_auto_qr(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,int stall_limit,uint64_t seed,int do_full_residual,int allow_corefast){
  (void)alpha;(void)do_full_residual;
     /* Accepted and ignored; see the note on `full` in
        include/affine_bundle/router.h.  Named explicitly so the unused
@@ -578,8 +594,8 @@ static Result solve_auto_qr(const double*A,const double*b,const double*xt,int m,
    if(pre.r==n){p++;break;}
    if(stall>=stall_limit){p++;break;}
  }
- if(pre.inconsistent){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.sec=now_sec()-t0;R.relres=relres(A,b,pre.x,m,n);R.relx=relxerr(pre.x,xt,n);bs_free(&pre);return R;}
- if(pre.r==n){double rr=0;int bad=compat_scan_fused(A,b,pre.x,m,n,tc,&rr);R.cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R.rank=n;R.sec=now_sec()-t0;R.relres=rr;R.relx=relxerr(pre.x,xt,n);bs_free(&pre);return R;}
+ if(pre.inconsistent){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.sec=now_sec()-t0;R.relres=relres(A,b,pre.x,m,n);R.relx=route_relx(pre.x,xt,n);bs_free(&pre);return R;}
+ if(pre.r==n){double rr=0;int bad=compat_scan_fused(A,b,pre.x,m,n,tc,&rr);R.cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R.rank=n;R.sec=now_sec()-t0;R.relres=rr;R.relx=route_relx(pre.x,xt,n);bs_free(&pre);return R;}
  int dh=(n+1)-pre.r; int k=dh + dh/8 + 4;if(k<dh)k=dh;if(k>m-p)k=m-p;if(k<1)k=1;
  double*C=calloc((size_t)k*n,sizeof(double)),*d=calloc(k,sizeof(double)),*E=calloc((size_t)qv*n,sizeof(double)),*f=calloc(qv,sizeof(double));
  double*formT=calloc((size_t)k,sizeof(double));int*formL=calloc((size_t)k,sizeof(int));
@@ -595,20 +611,20 @@ static Result solve_auto_qr(const double*A,const double*b,const double*xt,int m,
     QRCP now produces the proposal and the a-posteriori provenance witness in one pass. */
  (void)allow_corefast;
  g_core_undecidable=0; BState cand;double core_rr=0;if(core_qr_state(Core,cy,cr,n,&cand,&core_rr,1e-11,wpiv,wR,qdim,&wvalid)!=0){R.fallback=1;if(bs_copy(&cand,&pre)){R.cls=CLS_FAIL;R.rank=0;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}int samb0=reset_source_guarded(&cand,A,b,m,n,tc);if(samb0<0){R.cls=CLS_FAIL;R.rank=0;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}if(samb0==2){R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}}
- g_fg_checks++;int form_lo=pre.r;if(wvalid && cand.r>form_lo && fg_qr_rank_certifies(Core,CoreEps,cr,n,cand.r,wpiv,wR,qdim,cand.Q))form_lo=cand.r;if(form_lo<cand.r){g_fg_escalations++;/* If only the compressed rows claim growth beyond a very small source prefix, first ask the source whether that fixed prefix already closes.  This is O(m n r_pre), never raises rank, and avoids QRCP over all m source columns in the common low-rank cancellation case. */if(pre.r<=8){double srr=0.0;int scl=source_closure_no_growth(&pre,A,b,m,n,tc,&srr);if(scl==1){R.cls=pre.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=srr;R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}if(scl==-1){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=relres(A,b,pre.x,m,n);R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}}Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}R.cls=CLS_UNDECIDABLE;R.rank=form_lo;R.fallback=1;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}
+ g_fg_checks++;int form_lo=pre.r;if(wvalid && cand.r>form_lo && fg_qr_rank_certifies(Core,CoreEps,cr,n,cand.r,wpiv,wR,qdim,cand.Q))form_lo=cand.r;if(form_lo<cand.r){g_fg_escalations++;/* If only the compressed rows claim growth beyond a very small source prefix, first ask the source whether that fixed prefix already closes.  This is O(m n r_pre), never raises rank, and avoids QRCP over all m source columns in the common low-rank cancellation case. */if(pre.r<=8){double srr=0.0;int scl=source_closure_no_growth(&pre,A,b,m,n,tc,&srr);if(scl==1){R.cls=pre.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=srr;R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}if(scl==-1){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=relres(A,b,pre.x,m,n);R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}}Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}R.cls=CLS_UNDECIDABLE;R.rank=form_lo;R.fallback=1;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);goto done;}
  free(Core);free(cy);free(CoreEps);free(wpiv);free(wR);free(formT);free(formL);
- if(g_core_undecidable){/* A boundary inside a rounded compressed core need not force a global source QRCP when a small source-derived prefix already closes deterministically.  Closure can only keep the existing source rank; it never promotes it. */if(pre.r<=8){double srr=0.0;int scl=source_closure_no_growth(&pre,A,b,m,n,tc,&srr);if(scl==1){R.cls=pre.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=srr;R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}if(scl==-1){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=relres(A,b,pre.x,m,n);R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}}R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}
- if(core_rr>1e-8){/* A large residual of a rounded compressed core is rejection evidence, not a source contradiction.  For a very small source-derived prefix, try source closure at the already certified rank before invoking the global arbiter. */if(pre.r<=8){double srr=0.0;int scl=source_closure_no_growth(&pre,A,b,m,n,tc,&srr);if(scl==1){R.cls=pre.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=srr;R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}if(scl==-1){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=relres(A,b,pre.x,m,n);R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}}R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}
- if(core_rr>1e-11){if(cand.r==n){Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done;}}R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}
+ if(g_core_undecidable){/* A boundary inside a rounded compressed core need not force a global source QRCP when a small source-derived prefix already closes deterministically.  Closure can only keep the existing source rank; it never promotes it. */if(pre.r<=8){double srr=0.0;int scl=source_closure_no_growth(&pre,A,b,m,n,tc,&srr);if(scl==1){R.cls=pre.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=srr;R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}if(scl==-1){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=relres(A,b,pre.x,m,n);R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}}R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}
+ if(core_rr>1e-8){/* A large residual of a rounded compressed core is rejection evidence, not a source contradiction.  For a very small source-derived prefix, try source closure at the already certified rank before invoking the global arbiter. */if(pre.r<=8){double srr=0.0;int scl=source_closure_no_growth(&pre,A,b,m,n,tc,&srr);if(scl==1){R.cls=pre.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=srr;R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}if(scl==-1){R.cls=CLS_INCONSISTENT;R.rank=pre.r;R.fallback=1;R.accepted_random=0;R.relres=relres(A,b,pre.x,m,n);R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto done;}}R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}
+ if(core_rr>1e-11){if(cand.r==n){Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done;}}R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}
  int vfail=0;for(int v=0;v<qv;v++){int ck=bs_check_certified(&cand,E+(size_t)v*n,f[v],tc);if(ck!=1){vfail=1;break;}}
- if(!vfail){double rr=0;int bad=compat_scan_fused(A,b,cand.x,m,n,tc,&rr);if(bad)vfail=1;else{R.cls=(cand.r==n?CLS_UNIQUE:CLS_INFINITE);R.rank=cand.r;R.accepted_random=(cand.r==n?0:1);R.relres=rr;R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}}
+ if(!vfail){double rr=0;int bad=compat_scan_fused(A,b,cand.x,m,n,tc,&rr);if(bad)vfail=1;else{R.cls=(cand.r==n?CLS_UNIQUE:CLS_INFINITE);R.rank=cand.r;R.accepted_random=(cand.r==n?0:1);R.relres=rr;R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done;}}
  if(cand.r>=n-8){Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done;}}
- R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;
+ R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;
  done:free(C);free(d);free(E);free(f);bs_free(&cand);bs_free(&pre);return R;
 }
-void bsolve_auto_qr_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,int stall,unsigned long long seed,int full,double*out){fill_out(solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,stall,(uint64_t)seed,full,1),out);}
+void bsolve_auto_qr_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,int stall,unsigned long long seed,int full,double*out){fill_out(solve_auto_qr(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,stall,(uint64_t)seed,full,1),out);}
 
-static Result solve_global_qr(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
+static Result solve_global_qr(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
     (void)do_full_residual;
     /* Accepted and ignored; see the note on `full` in
        include/affine_bundle/router.h.  Named explicitly so the unused
@@ -626,20 +642,20 @@ static Result solve_global_qr(const double*A,const double*b,const double*xt,int 
     int qdim=cr<n?cr:n;int*wpiv=malloc((size_t)(qdim>0?qdim:1)*sizeof(int));double*wR=calloc((size_t)(qdim>0?qdim:1)*(size_t)(qdim>0?qdim:1),sizeof(double));int wvalid=0;
     if(!wpiv||!wR){free(wpiv);free(wR);free(Core);free(cy);free(CoreEps);free(C);free(d);free(E);free(f);free(formT);free(formL);BS_FAIL_RESULT(R,t0);return R;}
     g_core_undecidable=0; BState cand; double core_rr=0; if(core_qr_state(Core,cy,cr,n,&cand,&core_rr,1e-11,wpiv,wR,qdim,&wvalid)!=0){
-        BState s;if(bs_init(&s,n)){free(Core);free(cy);free(CoreEps);free(C);free(d);free(E);free(f);free(wpiv);free(wR);free(formT);free(formL);BS_FAIL_RESULT(R,t0);return R;} int samb=reset_source_guarded(&s,A,b,m,n,tc); R.fallback=1;R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(s.inconsistent?CLS_INCONSISTENT:(s.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=s.r;R.relres=relres(A,b,s.x,m,n);R.relx=relxerr(s.x,xt,n);R.sec=now_sec()-t0;bs_free(&s);goto done0;
+        BState s;if(bs_init(&s,n)){free(Core);free(cy);free(CoreEps);free(C);free(d);free(E);free(f);free(wpiv);free(wR);free(formT);free(formL);BS_FAIL_RESULT(R,t0);return R;} int samb=reset_source_guarded(&s,A,b,m,n,tc); R.fallback=1;R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(s.inconsistent?CLS_INCONSISTENT:(s.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=s.r;R.relres=relres(A,b,s.x,m,n);R.relx=route_relx(s.x,xt,n);R.sec=now_sec()-t0;bs_free(&s);goto done0;
     }
     g_fg_checks++;int form_lo=(wvalid&&fg_qr_rank_certifies(Core,CoreEps,cr,n,cand.r,wpiv,wR,qdim,cand.Q))?cand.r:0;if(form_lo<cand.r){g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done1;}R.cls=CLS_UNDECIDABLE;R.rank=form_lo;R.fallback=1;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;goto done1;}
-    if(g_core_undecidable){R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done1;}
-    if(core_rr>1e-8){ R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done1; }
-    if(core_rr>1e-11){ if(cand.r==n){Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done1;}} R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done1; }
+    if(g_core_undecidable){R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done1;}
+    if(core_rr>1e-8){ R.cls=CLS_UNDECIDABLE;R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done1; }
+    if(core_rr>1e-11){ if(cand.r==n){Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done1;}} R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done1; }
     int vfail=0; for(int v=0;v<qv;v++){int ck=bs_check_certified(&cand,E+(size_t)v*n,f[v],tc);if(ck!=1){vfail=1;break;}}
-    if(!vfail){double rr=0;int bad=compat_scan_fused(A,b,cand.x,m,n,tc,&rr);if(bad)vfail=1;else{R.cls=(cand.r==n?CLS_UNIQUE:CLS_INFINITE);R.rank=cand.r;R.accepted_random=(cand.r==n?0:1);R.relres=rr;R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto done1;}}
+    if(!vfail){double rr=0;int bad=compat_scan_fused(A,b,cand.x,m,n,tc,&rr);if(bad)vfail=1;else{R.cls=(cand.r==n?CLS_UNIQUE:CLS_INFINITE);R.rank=cand.r;R.accepted_random=(cand.r==n?0:1);R.relres=rr;R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto done1;}}
     if(cand.r>=n-8){Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto done1;}}
-    R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;
+    R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;
 done1: bs_free(&cand);
 done0: free(formT);free(formL);free(CoreEps);free(wpiv);free(wR);free(C);free(d);free(E);free(f);free(Core);free(cy);return R;
 }
-void bsolve_global_qr_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){fill_out(solve_global_qr(A,b,xt,m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
+void bsolve_global_qr_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){fill_out(solve_global_qr(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
 /* bsolve_global_api was a second copy of the body above, defined three
    hundred lines earlier -- two exported symbols for one route, which
    would drift apart the first time either was changed.  Kept as a
@@ -679,7 +695,7 @@ static void secant_downdate(double*z,const double*q,int n,uint64_t salt,BState*s
 #define ABS_TAIL_START() ((void)0)
 #define ABS_TAIL_STOP() ((void)0)
 #endif
-static int try_secant_tail(const double*A,const double*b,const double*xt,int m,int n,int p,const BState*pre,uint64_t seed,double tc,Result*R){
+static int try_secant_tail(const double*A,const double*b,RouteVectors xt,int m,int n,int p,const BState*pre,uint64_t seed,double tc,Result*R){
     ABS_TAIL_ENTER(pre,p);
     enum{NS=2,NV=2,W=2048};uint64_t rseed=sm64(seed^0xA4093822299F31D0ULL),vseed=sm64(seed^0x082EFA98EC4E6C89ULL);BState s;if(bs_copy(&s,pre))return -1;double*Z=malloc((size_t)2*n*sizeof(double)),*E=calloc((size_t)2*n,sizeof(double));
     if(!Z||!E){free(Z);free(E);bs_free(&s);return -1;}
@@ -705,13 +721,13 @@ static int try_secant_tail(const double*A,const double*b,const double*xt,int m,i
     }
     ABS_TAIL_STOP();
     free(hit);free(LE);free(Lf);
-    if(s.inconsistent){R->cls=CLS_INCONSISTENT;R->rank=s.r;R->relres=relres(A,b,s.x,m,n);R->relx=relxerr(s.x,xt,n);bs_free(&s);free(Z);free(E);return 1;}
-    if(s.r==n){double rr=0;int bad=compat_scan_fused(A,b,s.x,m,n,tc,&rr);R->cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R->rank=n;R->relres=rr;R->relx=relxerr(s.x,xt,n);R->accepted_random=0;bs_free(&s);free(Z);free(E);return 1;}
+    if(s.inconsistent){R->cls=CLS_INCONSISTENT;R->rank=s.r;R->relres=relres(A,b,s.x,m,n);R->relx=route_relx(s.x,xt,n);bs_free(&s);free(Z);free(E);return 1;}
+    if(s.r==n){double rr=0;int bad=compat_scan_fused(A,b,s.x,m,n,tc,&rr);R->cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R->rank=n;R->relres=rr;R->relx=route_relx(s.x,xt,n);R->accepted_random=0;bs_free(&s);free(Z);free(E);return 1;}
     for(int v=0;v<2;v++){int ck=bs_check_certified(&s,E+(size_t)v*n,f[v],tc);if(ck!=1){bs_free(&s);free(Z);free(E);return 0;}}
-    {double rr=0;int bad=compat_scan_fused(A,b,s.x,m,n,tc,&rr);if(bad){bs_free(&s);free(Z);free(E);return 0;}R->cls=CLS_INFINITE;R->rank=s.r;R->relres=rr;R->relx=relxerr(s.x,xt,n);R->accepted_random=1;bs_free(&s);free(Z);free(E);return 1;}
+    {double rr=0;int bad=compat_scan_fused(A,b,s.x,m,n,tc,&rr);if(bad){bs_free(&s);free(Z);free(E);return 0;}R->cls=CLS_INFINITE;R->rank=s.r;R->relres=rr;R->relx=route_relx(s.x,xt,n);R->accepted_random=1;bs_free(&s);free(Z);free(E);return 1;}
 }
 
-static Result solve_blockprefix_qr(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
+static Result solve_blockprefix_qr(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
  (void)alpha;(void)do_full_residual;
     /* Accepted and ignored; see the note on `full` in
        include/affine_bundle/router.h.  Named explicitly so the unused
@@ -737,9 +753,9 @@ static Result solve_blockprefix_qr(const double*A,const double*b,const double*xt
    g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);
    if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}R.cls=CLS_UNDECIDABLE;R.rank=pre_lo;R.fallback=1;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;goto cleanup;
  }
- if(g_core_undecidable||pre_rr>1e-8){R.cls=CLS_UNDECIDABLE;R.rank=pre_lo;R.relres=relres(A,b,pre.x,m,n);R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
- if(pre_rr>1e-11){R.cls=CLS_UNDECIDABLE;R.rank=pre_lo;R.relres=relres(A,b,pre.x,m,n);R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
- if(pre.r==n){double rr=0;int bad=compat_scan_fused(A,b,pre.x,m,n,tc,&rr);R.cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R.rank=n;R.relres=rr;R.relx=relxerr(pre.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
+ if(g_core_undecidable||pre_rr>1e-8){R.cls=CLS_UNDECIDABLE;R.rank=pre_lo;R.relres=relres(A,b,pre.x,m,n);R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
+ if(pre_rr>1e-11){R.cls=CLS_UNDECIDABLE;R.rank=pre_lo;R.relres=relres(A,b,pre.x,m,n);R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
+ if(pre.r==n){double rr=0;int bad=compat_scan_fused(A,b,pre.x,m,n,tc,&rr);R.cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R.rank=n;R.relres=rr;R.relx=route_relx(pre.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
 
  /* Secant-tail remains a proposal accelerator.  Until its selected source rows are
     exported as an explicit witness, any rank growth beyond the certified prefix is
@@ -765,9 +781,9 @@ static Result solve_blockprefix_qr(const double*A,const double*b,const double*xt
    int vf=fcan.inconsistent?2:0;fcan.inconsistent=0;
    for(int v=0;v<qv;v++){int ck=bs_check_certified(&fcan,E+(size_t)v*n,f[v],tc);if(ck!=1){vf=1;if(ck==-1||ck==2){vf=2;break;}int rc=bs_insert_guarded(&fcan,E+(size_t)v*n,f[v],tc);if(rc==2){vf=2;break;}}}
    if(fcan.inconsistent){vf=2;fcan.inconsistent=0;}
-   if(!vf){double rr=0;int bad=compat_scan_fused(A,b,fcan.x,m,n,tc,&rr);if(!bad){g_fg_checks++;int lo=certified_proof_rank_lo(&proof,fcan.r);if(lo>=fcan.r){R.cls=fcan.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=fcan.r;R.accepted_random=(fcan.r==n?0:1);R.relres=rr;R.relx=relxerr(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}vf=2;}else vf=1;}
+   if(!vf){double rr=0;int bad=compat_scan_fused(A,b,fcan.x,m,n,tc,&rr);if(!bad){g_fg_checks++;int lo=certified_proof_rank_lo(&proof,fcan.r);if(lo>=fcan.r){R.cls=fcan.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=fcan.r;R.accepted_random=(fcan.r==n?0:1);R.relres=rr;R.relx=route_relx(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}vf=2;}else vf=1;}
    for(int round=1;round<=3 && vf==1;round++){
-     if(fcan.r==n){double rr=0;int bad=compat_scan_fused(A,b,fcan.x,m,n,tc,&rr);if(!bad){g_fg_checks++;int lo=certified_proof_rank_lo(&proof,n);if(lo>=n){R.cls=CLS_UNIQUE;R.rank=n;R.relres=rr;R.relx=relxerr(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}vf=2;break;}vf=2;break;}
+     if(fcan.r==n){double rr=0;int bad=compat_scan_fused(A,b,fcan.x,m,n,tc,&rr);if(!bad){g_fg_checks++;int lo=certified_proof_rank_lo(&proof,n);if(lo>=n){R.cls=CLS_UNIQUE;R.rank=n;R.relres=rr;R.relx=route_relx(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}vf=2;break;}vf=2;break;}
      int dh2=(n+1)-fcan.r,k2=dh2+dh2/8+4;if(k2<dh2)k2=dh2;if(k2>k)k2=k;if(k2>m-p)k2=m-p;if(k2<1)k2=1;
      double *C2=(double*)calloc((size_t)k2*n,sizeof(double)),*d2=(double*)calloc((size_t)k2,sizeof(double)),*E2=(double*)calloc((size_t)qv*n,sizeof(double)),*f2=(double*)calloc((size_t)qv,sizeof(double));
      double *t2=(double*)calloc((size_t)k2,sizeof(double)),*vt2=(double*)calloc((size_t)qv,sizeof(double));int *l2=(int*)calloc((size_t)k2,sizeof(int)),*vl2=(int*)calloc((size_t)qv,sizeof(int));
@@ -778,9 +794,9 @@ static Result solve_blockprefix_qr(const double*A,const double*b,const double*xt
      int amb2=proof_bad?1:0;if(!amb2)for(int i=0;i<k2;i++){int rc=bs_insert_guarded(&fcan,C2+(size_t)i*n,d2[i],tc);if(rc==2){amb2=1;break;}if(fcan.inconsistent){amb2=1;fcan.inconsistent=0;break;}}
      vf=amb2?2:0;if(!amb2){for(int v=0;v<qv;v++){int ck=bs_check_certified(&fcan,E2+(size_t)v*n,f2[v],tc);if(ck!=1){vf=1;if(ck==-1||ck==2){vf=2;break;}int rc=bs_insert_guarded(&fcan,E2+(size_t)v*n,f2[v],tc);if(rc==2){vf=2;break;}}}}
      free(C2);free(d2);free(E2);free(f2);free(t2);free(vt2);free(l2);free(vl2);if(fcan.inconsistent){vf=2;fcan.inconsistent=0;}
-     if(vf==0){double rr=0;int bad=compat_scan_fused(A,b,fcan.x,m,n,tc,&rr);if(!bad){g_fg_checks++;int lo=certified_proof_rank_lo(&proof,fcan.r);if(lo>=fcan.r){R.cls=fcan.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=fcan.r;R.accepted_random=(fcan.r==n?0:1);R.relres=rr;R.relx=relxerr(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}vf=2;}else vf=1;}
+     if(vf==0){double rr=0;int bad=compat_scan_fused(A,b,fcan.x,m,n,tc,&rr);if(!bad){g_fg_checks++;int lo=certified_proof_rank_lo(&proof,fcan.r);if(lo>=fcan.r){R.cls=fcan.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=fcan.r;R.accepted_random=(fcan.r==n?0:1);R.relres=rr;R.relx=route_relx(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}vf=2;}else vf=1;}
    }
-   if(vf!=0){R.fallback=1;int samb=reset_source_guarded(&fcan,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(fcan.inconsistent?CLS_INCONSISTENT:(fcan.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=fcan.r;R.relres=relres(A,b,fcan.x,m,n);R.relx=relxerr(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
+   if(vf!=0){R.fallback=1;int samb=reset_source_guarded(&fcan,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(fcan.inconsistent?CLS_INCONSISTENT:(fcan.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=fcan.r;R.relres=relres(A,b,fcan.x,m,n);R.relx=route_relx(fcan.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
  }
  if(fcan_live){bs_free(&fcan);fcan_live=0;}
 
@@ -791,18 +807,18 @@ static Result solve_blockprefix_qr(const double*A,const double*b,const double*xt
   for(int i=0;i<k;i++){double an=norm2(C+(size_t)i*n,n);if(an==0)continue;for(int j=0;j<n;j++)Core[(size_t)cr*n+j]=C[(size_t)i*n+j]/an;cy[cr]=d[i]/an;cr++;}
   g_core_undecidable=0;double core_rr=0;if(core_qr_state(Core,cy,cr,n,&cand,&core_rr,1e-11,NULL,NULL,0,NULL)!=0){R.cls=CLS_FAIL;R.sec=now_sec()-t0;goto cleanup;}cand_live=1;
   g_fg_checks++;int lo=certified_proof_rank_lo(&proof,cand.r);if(lo<cand.r){g_fg_escalations++;Result q={0};int qrc=source_qrcp_trusted(A,b,xt,m,n,tc,&q);if(qrc>=0){R=q;R.sec=now_sec()-t0;goto cleanup;}R.cls=CLS_UNDECIDABLE;R.rank=lo;R.fallback=1;R.relres=NAN;R.relx=NAN;R.sec=now_sec()-t0;goto cleanup;}
-  if(g_core_undecidable||core_rr>1e-8){R.cls=CLS_UNDECIDABLE;R.rank=lo;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
-  if(core_rr>1e-11){R.cls=CLS_UNDECIDABLE;R.rank=lo;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
+  if(g_core_undecidable||core_rr>1e-8){R.cls=CLS_UNDECIDABLE;R.rank=lo;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
+  if(core_rr>1e-11){R.cls=CLS_UNDECIDABLE;R.rank=lo;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}
   int vfail=0;for(int v=0;v<qv;v++){int ck=bs_check_certified(&cand,E+(size_t)v*n,f[v],tc);if(ck!=1){vfail=1;break;}}
-  if(!vfail){double rr=0;int bad=compat_scan_fused(A,b,cand.x,m,n,tc,&rr);if(!bad){R.cls=cand.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=cand.r;R.accepted_random=(cand.r==n?0:1);R.relres=rr;R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}}
-  R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=relxerr(cand.x,xt,n);R.sec=now_sec()-t0;
+  if(!vfail){double rr=0;int bad=compat_scan_fused(A,b,cand.x,m,n,tc,&rr);if(!bad){R.cls=cand.r==n?CLS_UNIQUE:CLS_INFINITE;R.rank=cand.r;R.accepted_random=(cand.r==n?0:1);R.relres=rr;R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;goto cleanup;}}
+  R.fallback=1;int samb=reset_source_guarded(&cand,A,b,m,n,tc);R.cls=samb<0?CLS_FAIL:samb==2?CLS_UNDECIDABLE:(cand.inconsistent?CLS_INCONSISTENT:(cand.r==n?CLS_UNIQUE:CLS_INFINITE));R.rank=cand.r;R.relres=relres(A,b,cand.x,m,n);R.relx=route_relx(cand.x,xt,n);R.sec=now_sec()-t0;
  }
 cleanup:
  if(cand_live)bs_free(&cand);if(fcan_live)bs_free(&fcan);if(pre_live)bs_free(&pre);proof_rows_free(&proof);
  free(Pcore);free(py);free(C);free(d);free(E);free(f);free(formT);free(formL);free(valT);free(valL);free(Core);free(cy);return R;
 }
 
-void bsolve_block_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){fill_out(solve_blockprefix_qr(A,b,xt,m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
+void bsolve_block_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){fill_out(solve_blockprefix_qr(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
 
 
 #include "blas_symbols.h"
@@ -858,7 +874,7 @@ static double pack_scaled_square_lapack(double *dst,const double *src,
    A randomized correction proposes delta; only the deterministic full-system scan
    accepts the repaired anchor. */
 
-static int try_square_lu_unique(const double*A,const double*b,const double*xt,int m,int n,double tc,Result*R){
+static int try_square_lu_unique(const double*A,const double*b,RouteVectors xt,int m,int n,double tc,Result*R){
     if(m<n) return 0;
     int N=n,LDA=n,info=0;
     double *Ac=malloc((size_t)n*n*sizeof(double));
@@ -877,8 +893,8 @@ static int try_square_lu_unique(const double*A,const double*b,const double*xt,in
     for(int i=0;i<n;i++){const double *row=A+(size_t)i*n;double ax=0.0;for(int j=0;j<n;j++)ax+=row[j]*rhs[j];corr[i]=(b[i]-ax)/rn[i];}
     dgetrs_(&trans,&N,&nrhs,Ac,&LDA,ipiv,corr,&ldb,&info); if(info==0)for(int j=0;j<n;j++)rhs[j]+=corr[j]; free(corr);
     double rr=0; int bad=compat_scan_fused(A,b,rhs,m,n,tc,&rr);
-    if(!bad && g_last_berr>BS_QUALITY_THR){R->cls=CLS_UNIQUE;R->rank=n;R->relres=rr;R->relx=relxerr(rhs,xt,n);free(Ac);free(rhs);free(ipiv);free(work);free(iwork);free(rn);return 2;}
-    R->cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R->rank=n;R->relres=rr;R->relx=relxerr(rhs,xt,n);
+    if(!bad && g_last_berr>BS_QUALITY_THR){R->cls=CLS_UNIQUE;R->rank=n;R->relres=rr;R->relx=route_relx(rhs,xt,n);free(Ac);free(rhs);free(ipiv);free(work);free(iwork);free(rn);return 2;}
+    R->cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R->rank=n;R->relres=rr;R->relx=route_relx(rhs,xt,n);
     free(Ac);free(rhs);free(ipiv);free(work);free(iwork);free(rn);return 1;
 }
 
@@ -892,7 +908,7 @@ static int try_square_lu_unique(const double*A,const double*b,const double*xt,in
    Unlike a sketched core, these rows are actual equations from the source system.
    A well-conditioned full-rank subset fixes a unique x; a full source scan can
    then certify UNIQUE vs INCONSISTENT without promoting compressed residuals. */
-static int try_sampled_source_fullrank(const double*A,const double*b,const double*xt,
+static int try_sampled_source_fullrank(const double*A,const double*b,RouteVectors xt,
                                        int m,int n,double tc,uint64_t seed,Result*R){
     if(m<n)return 0;
     int N=n,LDA=n,info=0;double *Ac=malloc((size_t)n*n*sizeof(double));
@@ -922,21 +938,21 @@ static int try_sampled_source_fullrank(const double*A,const double*b,const doubl
        equation is a source-level contradiction witness under the FP policy. */
     if(!bad && g_last_berr>BS_QUALITY_THR){free(Ac);free(rhs);free(rn);free(ipiv);free(idxs);free(work);free(iwork);return 0;}
     R->cls=bad?CLS_INCONSISTENT:CLS_UNIQUE;R->rank=n;R->fallback=1;R->accepted_random=0;
-    R->relres=rr;R->relx=relxerr(rhs,xt,n);
+    R->relres=rr;R->relx=route_relx(rhs,xt,n);
     free(Ac);free(rhs);free(rn);free(ipiv);free(idxs);free(work);free(iwork);return 1;
 }
 
-static Result solve_router_raw(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
+static Result solve_router_raw(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
     if(n < 48) return solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,1,seed,do_full_residual,0);
     /* A short wide system may have fewer rows than the probe's target. */
-    BState probe;if(bs_init(&probe,n)){Result R={0};BS_FAIL_RESULT(R,now_sec());return R;}int target=(n<96?2:4);int p0=n<target?n:target;if(p0>m)p0=m;int allgrow=1;for(int i=0;i<p0;i++){int rc=bs_insert_certified(&probe,A+(size_t)i*n,b[i],2e-10); if(rc==2)grey_record(i);if(probe.inconsistent){Result R={0};R.cls=CLS_INCONSISTENT;R.rank=probe.r;R.relres=relres(A,b,probe.x,m,n);R.relx=relxerr(probe.x,xt,n);bs_free(&probe);return R;}if(rc!=1)allgrow=0;}bs_free(&probe);
+    BState probe;if(bs_init(&probe,n)){Result R={0};BS_FAIL_RESULT(R,now_sec());return R;}int target=(n<96?2:4);int p0=n<target?n:target;if(p0>m)p0=m;int allgrow=1;for(int i=0;i<p0;i++){int rc=bs_insert_certified(&probe,A+(size_t)i*n,b[i],2e-10); if(rc==2)grey_record(i);if(probe.inconsistent){Result R={0};R.cls=CLS_INCONSISTENT;R.rank=probe.r;R.relres=relres(A,b,probe.x,m,n);R.relx=route_relx(probe.x,xt,n);bs_free(&probe);return R;}if(rc!=1)allgrow=0;}bs_free(&probe);
     if(allgrow){Result fast={0};double tfast=now_sec();int frc=try_square_lu_unique(A,b,xt,m,n,2e-10,&fast);
       if(frc<0){Result R={0};BS_FAIL_RESULT(R,tfast);return R;}
       if(frc==1){fast.sec=now_sec()-tfast;return fast;}if(frc==2)return solve_global_qr(A,b,xt,m,n,sp,qv,alpha,seed,do_full_residual); if(n>=192) return solve_blockprefix_qr(A,b,xt,m,n,sp,qv,alpha,seed,do_full_residual); return solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,1,seed,do_full_residual,0);}
     int allow_corefast=(n>=192 || m<8192);
     return solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,1,seed,do_full_residual,allow_corefast);
 }
-static Result solve_router(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
+static Result solve_router(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
     g_source_rank_lo=g_source_rank_hi=-1;g_last_berr=0.0;g_last_berr_valid=0;
 #ifdef ABS_TEST_ROUTER_EXECUTIONS
     extern int abs_test_router_execution_hook(void);
@@ -1000,8 +1016,8 @@ void bsolve_router_api(const double*A,const double*b,const double*xt,int m,int n
        shares the accessors with bsolve_router_meta_api and the header
        promises them per call. */
     diag_reset();
-    fill_out(solve_router(A,b,xt,m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
-void bsolve_router_meta_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){
+    fill_out(solve_router(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
+static void router_meta(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){
     if(m>0&&n>0&&(bs_any_nonfinite(A,(size_t)m*n)||bs_any_nonfinite(b,(size_t)m))){
         /* fill_out writes the SEVEN-field layout, which is not this
            function's.  Writing it here put the elapsed time into
@@ -1043,6 +1059,31 @@ void bsolve_router_meta_api(const double*A,const double*b,const double*xt,int m,
     out[10]=(certainty==1 && r.cls==CLS_UNIQUE && g_last_berr_valid)?g_last_berr:NAN;
 }
 
+
+void bsolve_router_meta_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){
+    router_meta(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,seed,full,out);
+}
+
+int bsolve_router_candidate_api(const double *A, const double *b, const double *xt,
+                                int m, int n, unsigned long long seed,
+                                double *out, double *x, size_t x_capacity)
+{
+    if (!A || !b || !out || !x || m <= 0 || n <= 0 || x_capacity < (size_t)n ||
+        n > INT_MAX/2 - 1 || (size_t)m > SIZE_MAX/sizeof(double)/(size_t)n ||
+        (size_t)n > SIZE_MAX/sizeof(double)/(size_t)n)
+        return ABS_BATCH_INVALID;
+
+    /* No second solve and no retained output pointer. Poison unused slots
+       even if a provisional candidate preceded a refusal or contradiction. */
+    for (int i = 0; i < n; ++i) x[i] = NAN;
+    router_meta(A,b,(RouteVectors){xt,x},m,n,1,2,2,seed,0,out);
+    int status = (int)out[ABS_OUT_STATUS];
+    if ((status == ABS_STATUS_UNIQUE || status == ABS_STATUS_INFINITE) &&
+        !bs_any_nonfinite(x,(size_t)n))
+        return ABS_BATCH_CANDIDATE;
+    for (int i = 0; i < n; ++i) x[i] = NAN;
+    return ABS_BATCH_NO_CANDIDATE;
+}
 
 /* Extended diagnostic API.  The 11-element out vector has the same semantics
    as bsolve_router_meta_api.  The return value is the number of distinct grey

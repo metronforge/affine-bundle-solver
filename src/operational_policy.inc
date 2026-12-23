@@ -54,7 +54,7 @@ int bsolve_router_policy_api(const double*A,const double*b,const double*xt,
         memset(&s,0,sizeof(s));diag_reset();g_source_rank_lo=g_source_rank_hi=-1;
         g_last_berr=0;g_last_berr_valid=0;
         Result r={0};double t=now_sec();
-        int rc=source_qrcp_policy(A,b,xt,m,n,p.compatibility_tolerance,&r,
+        int rc=source_qrcp_policy(A,b,(RouteVectors){xt,NULL},m,n,p.compatibility_tolerance,&r,
                                   p.dependence_threshold,p.growth_threshold,p.quality_threshold);
         if(rc<0){BS_FAIL_RESULT(r,t);}
         if(r.cls==CLS_UNIQUE && (!g_last_berr_valid || bs_nonfinite(g_last_berr) || g_last_berr>p.quality_threshold)){

@@ -21,6 +21,8 @@
 #ifndef AFFINE_BUNDLE_ROUTER_H
 #define AFFINE_BUNDLE_ROUTER_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -212,6 +214,27 @@ double abs_quality_threshold(void);
 void bsolve_router_meta_api(const double *A, const double *b, const double *xt,
                             int m, int n, int sp, int qv, int alpha,
                             unsigned long long seed, int full, double *out);
+
+/* One default router call (sp=1, qv=2, alpha=2, full=0). The caller
+ * owns disjoint out[ABS_OUT_LEN] and x[x_capacity], also disjoint from
+ * the inputs. Capacity is in doubles. No pointer survives this call.
+ * Serialize as for the metadata API. The optional xt is for RELX only.
+ *
+ * INVALID leaves both outputs untouched (missing required pointer, bad
+ * shape or capacity). Otherwise out has the usual metadata, including
+ * FAIL on router resource refusal or nonfinite source data. CANDIDATE
+ * returns the finite route vector for UNIQUE or INFINITE. Only a
+ * deterministic UNIQUE can claim BERR. NO_CANDIDATE fills x[0..n) with
+ * NaNs, including after a failed repair. It leaves out unchanged from
+ * the router. The return code makes no nearby or exact status claim. */
+enum {
+    ABS_BATCH_INVALID = -1,
+    ABS_BATCH_NO_CANDIDATE = 0,
+    ABS_BATCH_CANDIDATE = 1
+};
+int bsolve_router_candidate_api(const double *A, const double *b, const double *xt,
+                                int m, int n, unsigned long long seed,
+                                double *out, double *x, size_t x_capacity);
 
 /* Same inputs, but out follows the older 7-field layout of fill_out:
    {cls, rank, fallback, accepted_random, seconds, relres, relx}.

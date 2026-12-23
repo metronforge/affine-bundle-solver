@@ -389,6 +389,12 @@ if(ABS_BUILD_TESTING)
     certified_solver affine_bundle_solver status_verifier m)
   add_test(NAME test_candidate_certification COMMAND abs_candidate_certification_test)
 
+  add_executable(abs_router_candidate_test tests/test_router_candidate.c)
+  target_compile_options(abs_router_candidate_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
+  target_link_options(abs_router_candidate_test PRIVATE ${ABS_INSTRUMENTATION})
+  target_link_libraries(abs_router_candidate_test PRIVATE certified_solver affine_bundle_solver m)
+  add_test(NAME test_router_candidate COMMAND abs_router_candidate_test)
+
   add_executable(abs_solve_api_test tests/test_solve_api.c)
   target_compile_options(abs_solve_api_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
   target_link_options(abs_solve_api_test PRIVATE ${ABS_INSTRUMENTATION})

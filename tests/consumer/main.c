@@ -33,5 +33,10 @@ int main(void)
         fprintf(stderr, "unexpected status from an installed library\n");
         return 1;
     }
+    double x[N];
+    if (bsolve_router_candidate_api(A,b,NULL,M,N,7,out,x,N) != ABS_BATCH_CANDIDATE)
+        return 2;
+    bsolve_router_meta_api(A,b,x,M,N,1,2,2,7,0,out);
+    if (out[ABS_OUT_RELX] != 0) return 3;
     return 0;
 }

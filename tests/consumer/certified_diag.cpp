@@ -26,6 +26,9 @@ int main()
     BSCandidateCheckResultV1 checked;
     BSCertificateResultV1 certified;
     double x[2];
+    double meta[ABS_OUT_LEN];
+    if (bsolve_router_candidate_api(A,b,nullptr,2,2,7,meta,x,2) != ABS_BATCH_CANDIDATE ||
+        x[0] != 2 || x[1] != 3) return 2;
     bs_default_operational_policy(&policy);
     bs_default_solve_options(&options);
     options.seed = 7;
