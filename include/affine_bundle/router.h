@@ -208,7 +208,7 @@ double abs_quality_threshold(void);
  * to fold isfinite() to a constant, and does.
  *
  * NOT thread safe.  The diagnostic accessors below read state left by the
- * most recent call on any thread.
+ * most recent call on the calling thread.
  * ---------------------------------------------------------------------- */
 
 void bsolve_router_meta_api(const double *A, const double *b, const double *xt,

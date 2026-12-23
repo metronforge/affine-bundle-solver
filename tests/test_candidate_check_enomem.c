@@ -1,5 +1,5 @@
 #include <affine_bundle/candidate_check.h>
-#include <assert.h>
+#include "test_require.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -22,12 +22,12 @@ int main(void)
     BSCandidateCheckResultV1 result;
     bs_default_operational_policy(&policy);
     bs_init_candidate_check_result(&result);
-    assert(abs_check_candidate(A, b, x, 2, 2, &policy, &result) ==
+    REQUIRE(abs_check_candidate(A, b, x, 2, 2, &policy, &result) ==
            BS_CANDIDATE_CHECK_ALLOCATION_FAILURE);
-    assert(allocation_calls == 1);
-    assert(result.verdict == BS_CANDIDATE_BOUND_UNAVAILABLE);
-    assert(isinf(result.max_abs_residual_up));
-    assert(isinf(result.mixed_backward_error_up));
+    REQUIRE(allocation_calls == 1);
+    REQUIRE(result.verdict == BS_CANDIDATE_BOUND_UNAVAILABLE);
+    REQUIRE(isinf(result.max_abs_residual_up));
+    REQUIRE(isinf(result.mixed_backward_error_up));
     puts("candidate check allocation failure: PASS");
     return 0;
 }

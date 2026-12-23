@@ -2,6 +2,7 @@
 #include "affine_bundle/candidate_check.h"
 
 #include <fenv.h>
+#include "strict_environment.h"
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -41,9 +42,9 @@ static double norm_directed(const double *values, int count, int mode)
     int exponent = maximum_exponent(values, count);
     if (exponent == FP_ILOGB0) return 0.0;
     volatile double sum = 0.0, scaled, product, root, result;
-    fesetround(mode);
+    if (fesetround(mode)) return INFINITY;
     for (int i = 0; i < count; ++i) {
-        scaled = scalbn(values[i], -exponent);
+        scaled = scalbn(fabs(values[i]), -exponent);
         product = scaled * scaled;
         sum = sum + product;
     }
@@ -56,19 +57,20 @@ static double residual_abs_upper(const double *row, double rhs,
                                  const double *x, int n)
 {
     volatile double sum = 0.0, product, low, high;
-    fesetround(FE_DOWNWARD);
+    if (fesetround(FE_DOWNWARD)) return INFINITY;
     for (int j = 0; j < n; ++j) {
         product = row[j] * x[j];
         sum = sum + product;
     }
     low = sum - rhs;
-    fesetround(FE_UPWARD);
+    if (fesetround(FE_UPWARD)) return INFINITY;
     sum = 0.0;
     for (int j = 0; j < n; ++j) {
         product = row[j] * x[j];
         sum = sum + product;
     }
     high = sum - rhs;
+    if (!isfinite(low) || !isfinite(high) || low > high) return INFINITY;
     return fmax(fabs((double)low), fabs((double)high));
 }
 
@@ -110,6 +112,7 @@ int abs_check_candidate(const double *A, const double *b, const double *x,
         !finite_vector(x, (size_t)n))
         return BS_CANDIDATE_CHECK_INVALID_ARGUMENT;
 
+    if (!bs_gradual_underflow()) return BS_CANDIDATE_CHECK_NUMERICAL_FAILURE;
     double *row_backward = candidate_malloc((size_t)m * sizeof(*row_backward));
     if (!row_backward) return BS_CANDIDATE_CHECK_ALLOCATION_FAILURE;
 
@@ -127,7 +130,7 @@ int abs_check_candidate(const double *A, const double *b, const double *x,
         double residual = residual_abs_upper(row, b[i], x, n);
         double row_norm_lower = norm_directed(row, n, FE_DOWNWARD);
         volatile double product, denominator, quotient;
-        fesetround(FE_DOWNWARD);
+        if (fesetround(FE_DOWNWARD)) goto rounding_failure;
         product = row_norm_lower * x_norm_lower;
         denominator = fabs(b[i]) + product;
         if (!isfinite(residual) || !isfinite(row_norm_lower) ||
@@ -138,7 +141,7 @@ int abs_check_candidate(const double *A, const double *b, const double *x,
             row_backward[i] = residual == 0.0 ? 0.0 : INFINITY;
             if (residual != 0.0) available = 0;
         } else {
-            fesetround(FE_UPWARD);
+            if (fesetround(FE_UPWARD)) goto rounding_failure;
             quotient = residual / denominator;
             row_backward[i] = quotient;
             if (!isfinite(row_backward[i])) available = 0;
@@ -162,4 +165,9 @@ int abs_check_candidate(const double *A, const double *b, const double *x,
         ? BS_CANDIDATE_WITHIN_QUALITY_BOUND
         : BS_CANDIDATE_NOT_ESTABLISHED;
     return BS_CANDIDATE_CHECK_OK;
+
+rounding_failure:
+    free(row_backward);
+    fesetenv(&caller_environment);
+    return BS_CANDIDATE_CHECK_NUMERICAL_FAILURE;
 }

@@ -37,7 +37,8 @@ void bs_default_solve_options(BSSolveOptionsV1 *out);
 /* A and b are finite row-major inputs.  x has n caller-owned doubles.  The
    operation computes a numerical least-squares/minimum-norm candidate and
    reports the router's operational classification; it performs no nearby
-   certification and establishes no exact-source status. */
+   certification and establishes no exact-source status. A nonfinite DGELSY
+   candidate returns BS_SOLVE_NUMERICAL_FAILURE and zeros x. */
 int bsolve(const double *A, const double *b, int m, int n,
            const BSOperationalPolicyV1 *policy,
            double *x, BSSolveResultV1 *out);

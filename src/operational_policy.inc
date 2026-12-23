@@ -29,6 +29,7 @@ void bs_init_operational_result(BSOperationalResultV1 *out){
 int bsolve_router_policy_api(const double*A,const double*b,const double*xt,
     int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,
     const BSOperationalPolicyV1 *policy,BSOperationalResultV1 *out){
+    diag_reset();
     if(!out || out->struct_size<sizeof(*out))return BS_POLICY_INVALID_ARGUMENT;
     size_t size=out->struct_size;
     /* Snapshot the policy before clearing output (allows policy=&out->policy_used). */
@@ -51,7 +52,7 @@ int bsolve_router_policy_api(const double*A,const double*b,const double*xt,
         abs_router_snapshot_internal(A,b,xt,m,n,sp,qv,alpha,seed,full,&s);
     }else{
         unsigned long long before[3]={g_fg_checks,g_fg_escalations,g_source_qrcp_calls};
-        memset(&s,0,sizeof(s));diag_reset();g_source_rank_lo=g_source_rank_hi=-1;
+        memset(&s,0,sizeof(s));g_source_rank_lo=g_source_rank_hi=-1;
         g_last_berr=0;g_last_berr_valid=0;
         Result r={0};double t=now_sec();
         int rc=source_qrcp_policy(A,b,(RouteVectors){xt,NULL},m,n,p.compatibility_tolerance,&r,

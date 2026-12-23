@@ -60,7 +60,13 @@ void bs_unique_witness_free(BSUniqueWitness *w);
 void bs_infinite_witness_free(BSInfiniteWitness *w);
 void bs_inconsistent_witness_free(BSInconsistentWitness *w);
 
-/* The radius is verifier-owned.  Return 0 only when the object is accepted. */
+/* Resource refusal is distinct from a rejected mathematical witness.
+   The aggregate candidate API propagates this even from OpenMP workers. */
+enum { BS_VERIFY_ALLOCATION_FAILURE = 8 };
+
+/* The radius is verifier-owned. Return 0 only when the object is accepted.
+   The caller and participating workers must support gradual underflow.
+   A flushing mode leaves the radius infinite and returns nonzero. */
 int bs_verify_unique(const double *A, const double *b, int m, int n,
                      const BSUniqueWitness *w, double *eta_status_up);
 int bs_verify_infinite(const double *A, const double *b, int m, int n,

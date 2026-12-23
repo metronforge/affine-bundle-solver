@@ -75,6 +75,25 @@ static int bs_any_nonfinite(const double *v, size_t k) {
     return 0;
 }
 
+/* Combine the boundary finiteness check with detection of values whose
+   squares or reciprocal scales may leave binary64. Route these directly
+   through normalized source rows, before forming a sketch or an LU solve. */
+static int scan_source_range(const double *v, size_t k, int *wide) {
+    if(!v)return 1;
+    int needs_scaling=0;
+    for(size_t i=0;i<k;i++){
+        uint64_t u;
+        memcpy(&u,v+i,sizeof u);
+        volatile uint64_t bits=u;
+        uint64_t magnitude=bits & UINT64_C(0x7fffffffffffffff);
+        unsigned exponent=(unsigned)(magnitude>>52);
+        if(exponent==0x7ff)return 1;
+        needs_scaling |= magnitude && (exponent<1023-480 || exponent>1023+480);
+    }
+    *wide |= needs_scaling;
+    return 0;
+}
+
 static void fill_out(Result r, double*out){
     out[0]=(double)r.cls; out[1]=(double)r.rank; out[2]=(double)r.fallback; out[3]=(double)r.accepted_random;
     out[4]=r.sec; out[5]=r.relres; out[6]=r.relx;
@@ -138,7 +157,7 @@ static _Thread_local double g_max_orth_eta=0.0;
    the theorem-derived orthogonality term. */
 static void dependency_distance_interval(const BState*s,double muhat,double*lo,double*hi){
     double eta=bs_orth_eta(s); if(eta>g_max_orth_eta)g_max_orth_eta=eta;
-    if(!isfinite(eta) || eta>=0.5){*lo=0.0;*hi=INFINITY;return;}
+    if(bs_nonfinite(eta) || eta>=0.5){*lo=0.0;*hi=INFINITY;return;}
     double dorth=eta*eta;
     double deval=64.0*DBL_EPSILON*(1.0+eta);
     double d=dorth+deval;
@@ -181,6 +200,37 @@ static int local_dependency_svd(const BState*s,const double*a){
     free(Ac);free(sv);free(work);return ans;
 }
 
+/* Avoid a reciprocal outside binary64 and a norm above DBL_MAX.
+   The scratch row is also the staging area for a proposed solution. */
+static int normalize_equation(const double *row, double rhs, int n,
+                              double an, double *a, double *beta, double *eps) {
+    if (bs_nonfinite(an) || an < DBL_MIN || an > 0x1p+960) {
+        double mx = 0.0;
+        for (int j=0; j<n; j++) mx=fmax(mx,fabs(row[j]));
+        if (!(mx>0.0) || bs_nonfinite(mx)) return 0;
+        int e=ilogb(mx);
+        for (int j=0; j<n; j++) a[j]=scalbn(row[j],-e);
+        an=norm2(a,n);
+        /* Account for a possible last-bit loss when scaling an extremely
+           small component down. Bound formation in the same frame as QR. */
+        if(eps)*eps=fg_core_normalized_eps(n*DBL_TRUE_MIN,scalbn(mx,-e),an,n);
+        /* Scaling a larger RHS first could overflow even if beta fits. */
+        double scaled_rhs=scalbn(rhs,-e);
+        *beta=bs_nonfinite(scaled_rhs) ? scalbn(rhs/an,-e) : scaled_rhs/an;
+        for (int j=0; j<n; j++) a[j]/=an;
+    } else {
+        double inv=1.0/an;
+        *beta=rhs*inv;
+        for (int j=0; j<n; j++) a[j]=row[j]*inv;
+        if(eps){
+            double mx=0.0;
+            for(int j=0;j<n;j++)mx=fmax(mx,fabs(row[j]));
+            *eps=fg_core_normalized_eps(0.0,mx,an,n);
+        }
+    }
+    return !bs_nonfinite(*beta) && (*beta!=0.0 || rhs==0.0);
+}
+
 /* Certificate-critical insertion: compatibility is interpreted only after
    dependency is resolved.  Return: 1 growth, 0 redundant-compatible,
    -1 contradiction, 2 numerical-rank ambiguity, BS_INSERT_NOMEM when basis
@@ -189,11 +239,27 @@ static int local_dependency_svd(const BState*s,const double*a){
 static int bs_insert_certified(BState*s,const double*a0,double beta0,double tolcon){
     int n=s->n;if(s->inconsistent)return -1;double an=norm2(a0,n);
     if(an==0){if(fabs(beta0)>tolcon){s->inconsistent=1;return -1;}return 0;}
-    double*restrict a=s->scratch,*restrict g=s->scratch+n;double inv=1.0/an;
-    for(int j=0;j<n;j++){a[j]=a0[j]*inv;g[j]=a[j];}double beta=beta0*inv;
+    double *a=s->scratch, *g=a+n, beta;
+    if(!normalize_equation(a0,beta0,n,an,a,&beta,NULL))return 2;
+    memcpy(g,a,(size_t)n*sizeof(*g));
     double c2n=project_cgs2(g,s->Q,s->r,n,s->scratch+2*n);double gn=norm2(g,n),rho=beta-dot(a,s->x,n),ct=tolcon*(1.0+fabs(beta)+norm2(s->x,n));
+    if(bs_nonfinite(gn) || bs_nonfinite(rho) || bs_nonfinite(ct))return 2;
     double mu_lo=0.0,mu_hi=0.0; dependency_distance_interval(s,gn,&mu_lo,&mu_hi);
-    if(mu_lo>BS_GROW_THR){if(s->r>=n)return 2;if(bs_reserve_row(s))return BS_INSERT_NOMEM;double*q=s->Q+(size_t)s->r*n;for(int j=0;j<n;j++)q[j]=g[j]/gn;bs_accumulate_certified_q_defect(s,q,c2n,gn);double al=rho/gn;for(int j=0;j<n;j++)s->x[j]+=al*q[j];s->r++;return 1;}
+    if(mu_lo>BS_GROW_THR){
+        if(s->r>=n)return 2;
+        double al=rho/gn;
+        if(bs_nonfinite(al))return 2;
+        if(bs_reserve_row(s))return BS_INSERT_NOMEM;
+        double *q=s->Q+(size_t)s->r*n;
+        for(int j=0;j<n;j++)q[j]=g[j]/gn;
+        for(int j=0;j<n;j++)a[j]=s->x[j]+al*q[j];
+        /* Nothing visible in the bundle changes until both vectors fit. */
+        if(bs_any_nonfinite(q,(size_t)n) || bs_any_nonfinite(a,(size_t)n))return 2;
+        bs_accumulate_certified_q_defect(s,q,c2n,gn);
+        memcpy(s->x,a,(size_t)n*sizeof(*a));
+        s->r++;
+        return 1;
+    }
     if(mu_hi<BS_DEP_THR){
         if(fabs(rho)>ct){
             if(s->r==n){s->inconsistent=1;return -1;}
@@ -208,9 +274,11 @@ static int bs_insert_certified(BState*s,const double*a0,double beta0,double tolc
 /* Return 1 redundant-compatible, 0 definite growth, -1 contradiction, 2 ambiguous. */
 static int bs_check_certified(BState*s,const double*a0,double beta0,double tolcon){
     int n=s->n;double an=norm2(a0,n);if(an==0)return fabs(beta0)>tolcon?-1:1;
-    double*restrict a=s->scratch,*restrict g=s->scratch+n;double inv=1.0/an;
-    for(int j=0;j<n;j++){a[j]=a0[j]*inv;g[j]=a[j];}double beta=beta0*inv;
+    double *a=s->scratch, *g=a+n, beta;
+    if(!normalize_equation(a0,beta0,n,an,a,&beta,NULL))return 2;
+    memcpy(g,a,(size_t)n*sizeof(*g));
     project_cgs2(g,s->Q,s->r,n,s->scratch+2*n);double gn=norm2(g,n),rho=beta-dot(a,s->x,n),ct=tolcon*(1.0+fabs(beta)+norm2(s->x,n));
+    if(bs_nonfinite(gn) || bs_nonfinite(rho) || bs_nonfinite(ct))return 2;
     double mu_lo=0.0,mu_hi=0.0; dependency_distance_interval(s,gn,&mu_lo,&mu_hi);
     if(mu_lo>BS_GROW_THR)return 0;
     if(mu_hi<BS_DEP_THR){
@@ -269,19 +337,70 @@ static _Thread_local double g_last_berr=0.0;
 static _Thread_local int g_last_berr_valid=0;
 static _Thread_local int g_source_rank_lo=-1,g_source_rank_hi=-1;
 
-static int compat_scan_fused(const double*A,const double*b,const double*x,int m,int n,double tc,double*rr_out){
-    long double nr=0.0L,nb=0.0L;int bad=0;double xn=norm2(x,n),berr=0.0;
-    if(n>=192){
-      #pragma omp parallel for if(((long long)m*n)>=1000000LL && n<384) reduction(+:nr,nb) reduction(|:bad) reduction(max:berr) schedule(static)
-      for(int i=0;i<m;i++){const double*row=A+(size_t)i*n;double ax=0,an2=0;for(int j=0;j<n;j++){double v=row[j];ax+=v*x[j];an2+=v*v;}double r=ax-b[i];nr+=(long double)r*(long double)r;{long double bi=(long double)b[i];nb+=bi*bi;}double an=(an2>0.0 && finite_bits(an2))?sqrt(an2):norm2(row,n);if(an==0){if(fabs(b[i])>tc)bad=1;double den=fabs(b[i])+1e-300,be=fabs(r)/den;if(be>berr)berr=be;}else{double den=fabs(b[i])+an*xn+1e-300,be=fabs(r)/den;if(be>berr)berr=be;if(fabs(r)>tc*(fabs(b[i])+an*(1+xn)))bad=1;}}
-    }else{
-      #pragma omp parallel for if(((long long)m*n)>=1000000LL && n<384) reduction(+:nr,nb) reduction(|:bad) reduction(max:berr) schedule(static)
-      for(int i=0;i<m;i++){const double*row=A+(size_t)i*n;double ax=0,amax=0;for(int j=0;j<n;j++){double v=row[j];ax+=v*x[j];double av=fabs(v);if(av>amax)amax=av;}double r=ax-b[i];nr+=(long double)r*(long double)r;{long double bi=(long double)b[i];nb+=bi*bi;}double cheap=tc*(fabs(b[i])+amax*(1+xn));double an=-1.0;if(fabs(r)>cheap){an=norm2(row,n);if(an==0){if(fabs(b[i])>tc)bad=1;}else if(fabs(r)>tc*(fabs(b[i])+an*(1+xn)))bad=1;}/* Quality needs a scale-invariant denominator.  Avoid DNRM2 on easy rows using ||a||_inf <= ||a||_2 <= sqrt(n)||a||_inf: if the conservative upper bound is already tiny, it cannot trigger quality repair. */
-        double den_lo=fabs(b[i])+amax*xn+1e-300;double be_hi=fabs(r)/den_lo;if(be_hi>BS_QUALITY_THR){if(an<0)an=norm2(row,n);double den=fabs(b[i])+an*xn+1e-300,be=fabs(r)/den;if(be>berr)berr=be;}else if(be_hi>berr)berr=be_hi;}
+#include "router_range.h"
+
+static int compat_scan_policy(const double *A, const double *b, const double *x,
+                              int m, int n, double tc, double *rr_out,
+                              int exact_row_norm) {
+    long double nr=0.0L, nb=0.0L;
+    int bad=0, retry=0;
+    double xn=norm2(x,n), berr=0.0;
+    if (bs_any_nonfinite(x,(size_t)n)) {
+        g_last_berr_valid=0;
+        g_last_berr=INFINITY;
+        *rr_out=NAN;
+        return 0; /* no contradiction evidence, require witness repair */
     }
-    g_last_berr=berr;g_last_berr_valid=1;*rr_out=(double)(sqrtl(nr)/(sqrtl(nb)+1e-300L));return bad;
+    if (bs_nonfinite(xn) || xn>0x1p480 || (xn>0 && xn<0x1p-480))
+        retry=1;
+    if (!retry) {
+#pragma omp parallel for if(((long long)m*n)>=1000000LL && n<384) reduction(+:nr,nb) reduction(|:bad,retry) reduction(max:berr) schedule(static)
+        for(int i=0;i<m;i++){
+            const double *row=A+(size_t)i*n;
+            double ax=0.0, scale=0.0;
+            if(n>=192){
+                double ss=0.0;
+                for(int j=0;j<n;j++){double v=row[j];ax+=v*x[j];ss+=v*v;}
+                scale=(ss>=DBL_MIN && finite_bits(ss))?sqrt(ss):norm2(row,n);
+            }else{
+                for(int j=0;j<n;j++){
+                    double v=row[j];ax+=v*x[j];
+                    if(fabs(v)>scale)scale=fabs(v);
+                }
+            }
+            double r=ax-b[i], ab=fabs(b[i]);
+            double den=ab+scale*xn;
+            if(bs_nonfinite(r) || bs_nonfinite(scale) || bs_nonfinite(den) ||
+               scale>0x1p480 || den>0x1p480 || (den<0x1p-480 && (den || r || (scale && xn)))){
+                retry=1;
+                continue;
+            }
+            nr+=(long double)r*r;
+            nb+=(long double)b[i]*b[i];
+            /* For short rows ||a||_inf supplies a cheap lower denominator.
+               Recompute the actual norm before rejecting either test. */
+            double be=den ? fabs(r)/den : 0.0;
+            if(n<192 && (exact_row_norm || be>BS_QUALITY_THR ||
+                         fabs(r)>tc*(ab+scale*(1.0+xn)))){
+                scale=norm2(row,n);
+                den=ab+scale*xn;
+                be=den ? fabs(r)/den : 0.0;
+            }
+            if(scale==0.0 ? ab>tc : fabs(r)>tc*(ab+scale*(1.0+xn)))bad=1;
+            if(be>berr)berr=be;
+        }
+    }
+    if(retry) bad=scaled_compat_scan(A,b,x,m,n,tc,rr_out,&berr);
+    else *rr_out=(double)(sqrtl(nr)/(sqrtl(nb)+1e-300L));
+    g_last_berr=berr;
+    g_last_berr_valid=finite_bits(berr);
+    return bad;
 }
 
+static int compat_scan_fused(const double *A,const double *b,const double *x,
+                             int m,int n,double tc,double *rr_out) {
+    return compat_scan_policy(A,b,x,m,n,tc,rr_out,0);
+}
 
 /* Conservative source-only fallback.  It may prove growth/redundancy/contradiction,
    but it is not allowed to resolve a numerical dependency grey zone.
@@ -394,7 +513,7 @@ static int proof_rows_reserve(ProofRows *p,int need){
     double *ne=(double*)realloc(p->eps,(size_t)nc*sizeof(double));if(!ne)return -1;p->eps=ne;p->cap=nc;return 0;
 }
 static int proof_rows_add_normalized(ProofRows *p,const double *raw,double raw_eps){
-    int n=p->n;double an=norm2(raw,n);if(an==0.0)return 0;if(!isfinite(an))return -1;
+    int n=p->n;double an=norm2(raw,n);if(an==0.0)return 0;if(bs_nonfinite(an))return -1;
     if(proof_rows_reserve(p,p->used+1))return -1;double mx=0.0,*dst=p->row+(size_t)p->used*n;
     for(int j=0;j<n;j++){double v=raw[j];dst[j]=v/an;double av=fabs(v);if(av>mx)mx=av;}
     p->eps[p->used]=fg_core_normalized_eps(raw_eps,mx,an,n);p->used++;return 1;
@@ -444,8 +563,13 @@ static int source_qrcp_policy(const double*A,const double*b,RouteVectors xt,
             yn[j]=b[j];
             for(int i=0;i<n;i++)AT[i+(size_t)j*n]=0.0;
         }else{
-            double inv=1.0/an; yn[j]=b[j]*inv;
-            for(int i=0;i<n;i++)AT[i+(size_t)j*n]=row[i]*inv;
+            if(!normalize_equation(row,b[j],n,an,AT+(size_t)j*n,&yn[j],NULL)){
+                free(AT);free(yn);free(jpvt);free(tau);
+                g_source_rank_lo=0;g_source_rank_hi=minmn;
+                R->cls=CLS_UNDECIDABLE;R->rank=0;R->fallback=1;
+                R->relres=R->relx=NAN;R->sec=now_sec()-t0;
+                return 0;
+            }
         }
     }
     double wq=0.0;
@@ -458,7 +582,7 @@ static int source_qrcp_policy(const double*A,const double*b,RouteVectors xt,
     for(int j=0;j<m;j++){
         const double *row=A+(size_t)j*n; double an=norm2(row,n);
         if(an==0.0){for(int i=0;i<n;i++)AT[i+(size_t)j*n]=0.0;}
-        else{double inv=1.0/an;for(int i=0;i<n;i++)AT[i+(size_t)j*n]=row[i]*inv;}
+        else normalize_equation(row,b[j],n,an,AT+(size_t)j*n,&yn[j],NULL);
     }
     memset(jpvt,0,(size_t)N*sizeof(int));
     dgeqp3_(&M,&N,AT,&LDA,jpvt,tau,work,&lw,&info);
@@ -494,8 +618,13 @@ static int source_qrcp_policy(const double*A,const double*b,RouteVectors xt,
     double *Ksel=malloc((size_t)r*n*sizeof(double)),*Keps=calloc((size_t)r,sizeof(double)),*Rw=calloc((size_t)r*r,sizeof(double));int *ipivw=malloc((size_t)r*sizeof(int));
     if(!Rt||!coef||!Ksel||!Keps||!Rw||!ipivw){free(Rt);free(coef);free(Ksel);free(Keps);free(Rw);free(ipivw);free(AT);free(yn);free(jpvt);free(tau);free(work);return -1;}
     for(int col=0;col<r;col++){
-        int src=jpvt[col]-1;coef[col]=yn[src];ipivw[col]=col;const double *ar=A+(size_t)src*n;double an=norm2(ar,n),mx=0.0;
-        for(int j=0;j<n;j++){double v=ar[j];Ksel[(size_t)col*n+j]=v/an;double av=fabs(v);if(av>mx)mx=av;}Keps[col]=fg_core_normalized_eps(0.0,mx,an,n);
+        int src=jpvt[col]-1;
+        const double *ar=A+(size_t)src*n;
+        ipivw[col]=col;
+        /* Every selected row already passed normalization above. Rebuild
+           the same vector for the formation guard using the same scale. */
+        normalize_equation(ar,b[src],n,norm2(ar,n),Ksel+(size_t)col*n,
+                           &coef[col],&Keps[col]);
         /* Rt = R11^T in column-major storage; Rw = R11 row-major. */
         for(int row=0;row<r;row++){double rv=(col<=row)?AT[col+(size_t)row*n]:0.0;Rt[row+(size_t)col*r]=rv;Rw[(size_t)col*r+row]=rv;}
     }
@@ -526,24 +655,10 @@ static int source_qrcp_policy(const double*A,const double*b,RouteVectors xt,
     double *x=calloc((size_t)n,sizeof(double));
     if(!x){free(work3);free(work2);free(Rt);free(coef);free(Ksel);free(Keps);free(Rw);free(ipivw);free(AT);free(yn);free(jpvt);free(tau);free(work);return -1;}
     for(int k=0;k<r;k++){double c=coef[k];for(int j=0;j<n;j++)x[j]+=AT[j+(size_t)k*n]*c;}
-    double rr=0.0;int bad=compat_scan_fused(A,b,x,m,n,tc,&rr);
-    /* Custom quality uses the actual row 2-norm denominator even below the
-       default shortcut's conservative upper bound. No proof verifier sees it. */
-    if(quality!=BS_QUALITY_THR){
-        double xn=norm2(x,n),berr=0.0;
-        if(bs_nonfinite(xn) || bs_any_nonfinite(x,(size_t)n))berr=INFINITY;
-        for(int i=0;i<m;i++){
-            double den=fabs(b[i])+norm2(A+(size_t)i*n,n)*xn+1e-300;
-            double residual=dot(A+(size_t)i*n,x,n)-b[i];
-            double be=fabs(residual)/den;
-            if(bs_nonfinite(den) || bs_nonfinite(residual) || bs_nonfinite(be)){
-                berr=INFINITY;break;
-            }
-            if(be>berr)berr=be;
-        }
-        g_last_berr=berr;g_last_berr_valid=1;
-    }
-    R->cls=bad?CLS_INCONSISTENT:(r==n?CLS_UNIQUE:CLS_INFINITE);
+    double rr=0.0;
+    int bad=compat_scan_policy(A,b,x,m,n,tc,&rr,quality!=BS_QUALITY_THR);
+    R->cls=!g_last_berr_valid?CLS_UNDECIDABLE:
+           bad?CLS_INCONSISTENT:(r==n?CLS_UNIQUE:CLS_INFINITE);
     R->rank=r;R->fallback=1;R->accepted_random=0;R->relres=rr;
     R->relx=route_relx(x,xt,n);R->sec=now_sec()-t0;
     free(x);free(Rt);free(coef);free(work3);free(work2);free(Ksel);free(Keps);free(Rw);free(ipivw);free(AT);free(yn);free(jpvt);free(tau);free(work);
@@ -952,7 +1067,22 @@ static Result solve_router_raw(const double*A,const double*b,RouteVectors xt,int
     int allow_corefast=(n>=192 || m<8192);
     return solve_auto_qr(A,b,xt,m,n,sp,qv,alpha,1,seed,do_full_residual,allow_corefast);
 }
-static Result solve_router(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual){
+/* A prefix rank never describes unseen rows after a failed arbitration.
+   Range fallback, arbitration and quality repair share one final gate. */
+static Result final_source_result(const double *A, const double *b,
+                                  RouteVectors xt, int m, int n) {
+    Result q={0};
+    if(source_qrcp_trusted(A,b,xt,m,n,2e-10,&q)<0){
+        BS_FAIL_RESULT(q,now_sec());
+    }else if(q.cls==CLS_UNIQUE && (!g_last_berr_valid || g_last_berr>BS_QUALITY_THR)){
+        q.cls=CLS_UNDECIDABLE;
+        q.fallback=1;
+        q.relres=q.relx=NAN;
+    }
+    return q;
+}
+
+static Result solve_router(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,uint64_t seed,int do_full_residual,int wide){
     g_source_rank_lo=g_source_rank_hi=-1;g_last_berr=0.0;g_last_berr_valid=0;
 #ifdef ABS_TEST_ROUTER_EXECUTIONS
     extern int abs_test_router_execution_hook(void);
@@ -960,6 +1090,7 @@ static Result solve_router(const double*A,const double*b,RouteVectors xt,int m,i
         Result fail={0};BS_FAIL_RESULT(fail,now_sec());return fail;
     }
 #endif
+    if(wide)return final_source_result(A,b,xt,m,n);
     Result r=solve_router_raw(A,b,xt,m,n,sp,qv,alpha,seed,do_full_residual);
     /* Point statuses produced from a grey source event or an unarbitrated
        contradiction are provisional.  The source QRCP policy, not route
@@ -971,54 +1102,24 @@ static Result solve_router(const double*A,const double*b,RouteVectors xt,int m,i
         int src=try_sampled_source_fullrank(A,b,xt,m,n,2e-10,seed,&t);
         if(src<0){Result f={0};BS_FAIL_RESULT(f,now_sec());return f;}
         if(src){t.sec=r.sec+t.sec;return t;}
-        int trc=source_qrcp_trusted(A,b,xt,m,n,2e-10,&t);
-        if(trc>=0){
-            /* Same gate as below.  source_qrcp_trusted can return UNIQUE
-               having computed a backward error but without comparing it
-               against the quality threshold, so this call site used to accept
-               a witness the other call site of the same helper would have
-               demoted.  A UNIQUE that leaves this function must carry a
-               quality certificate, on every path, or ABS_QUALITY_THRESHOLD is
-               not a contract. */
-            if(t.cls==CLS_UNIQUE && (!g_last_berr_valid || g_last_berr>BS_QUALITY_THR)){
-                t.cls=CLS_UNDECIDABLE;t.fallback=1;t.relres=NAN;t.relx=NAN;
-            }
-            return t;
-        }
+        return final_source_result(A,b,xt,m,n);
     }
-    /* A deterministic UNIQUE status and a high-quality solution witness are
-       separate claims.  If the selected route did not export a rowwise mixed-2-norm
-       fixed-solution quality certificate, or if that certificate fails, repair only
-       the numerical witness using the trusted source QRCP backend. */
-    if(r.cls==CLS_UNIQUE && (!g_last_berr_valid || g_last_berr>BS_QUALITY_THR)){
-        Result q={0};
-        int qrc=source_qrcp_trusted(A,b,xt,m,n,2e-10,&q);
-        if(qrc>=0){
-            if(q.cls==CLS_UNIQUE && (!g_last_berr_valid || g_last_berr>BS_QUALITY_THR)){
-                q.cls=CLS_UNDECIDABLE;q.fallback=1;q.relres=NAN;q.relx=NAN;
-            }
-            return q;
-        }
-        /* If the quality repair itself cannot certify the source problem, do
-           not silently return an uncertified UNIQUE witness. */
-        if(!g_last_berr_valid || g_last_berr>BS_QUALITY_THR){r.cls=CLS_UNDECIDABLE;r.fallback=1;r.relres=NAN;r.relx=NAN;}
-    }
+    if(r.cls==CLS_UNIQUE && (!g_last_berr_valid || g_last_berr>BS_QUALITY_THR))
+        return final_source_result(A,b,xt,m,n);
     return r;
 }
 void bsolve_router_api(const double*A,const double*b,const double*xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){
+    diag_reset();
     /* Reject non-finite input at the boundary; see bs_nonfinite above for why
        the internal isfinite() guards cannot do this under -ffast-math. */
-    if(m>0&&n>0&&(bs_any_nonfinite(A,(size_t)m*n)||bs_any_nonfinite(b,(size_t)m))){
+    int wide=0;
+    if(m>0&&n>0&&(scan_source_range(A,(size_t)m*n,&wide)||scan_source_range(b,(size_t)m,&wide))){
         Result R={0}; BS_FAIL_RESULT(R,now_sec()); fill_out(R,out); return; }
-    /* This entry point ran the router without clearing the diagnostics, so
-       grey counts accumulated across calls and the accessors described a
-       mixture of two systems.  It exports no diagnostics itself, but it
-       shares the accessors with bsolve_router_meta_api and the header
-       promises them per call. */
-    diag_reset();
-    fill_out(solve_router(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,(uint64_t)seed,full),out);}
+    fill_out(solve_router(A,b,(RouteVectors){xt,NULL},m,n,sp,qv,alpha,(uint64_t)seed,full,wide),out);}
 static void router_meta(const double*A,const double*b,RouteVectors xt,int m,int n,int sp,int qv,int alpha,unsigned long long seed,int full,double*out){
-    if(m>0&&n>0&&(bs_any_nonfinite(A,(size_t)m*n)||bs_any_nonfinite(b,(size_t)m))){
+    diag_reset();
+    int wide=0;
+    if(m>0&&n>0&&(scan_source_range(A,(size_t)m*n,&wide)||scan_source_range(b,(size_t)m,&wide))){
         /* fill_out writes the SEVEN-field layout, which is not this
            function's.  Writing it here put the elapsed time into
            out[4] (the upper end of the rank interval, reported as a small
@@ -1030,7 +1131,7 @@ static void router_meta(const double*A,const double*b,RouteVectors xt,int m,int 
         out[7]=0.0; out[8]=0.0;
         out[9]=(double)CLS_FAIL;
         out[10]=(double)NAN; return; }
-    diag_reset();Result r=solve_router(A,b,xt,m,n,sp,qv,alpha,(uint64_t)seed,full);
+    Result r=solve_router(A,b,xt,m,n,sp,qv,alpha,(uint64_t)seed,full,wide);
     /* out[0] carries the class itself.  It used to map both CLS_FAIL and
        CLS_UNDECIDABLE onto 4, which erased the distinction the whole
        classification rests on: FAIL is a refusal on resource grounds that
@@ -1068,6 +1169,7 @@ int bsolve_router_candidate_api(const double *A, const double *b, const double *
                                 int m, int n, unsigned long long seed,
                                 double *out, double *x, size_t x_capacity)
 {
+    diag_reset();
     if (!A || !b || !out || !x || m <= 0 || n <= 0 || x_capacity < (size_t)n ||
         n > INT_MAX/2 - 1 || (size_t)m > SIZE_MAX/sizeof(double)/(size_t)n ||
         (size_t)n > SIZE_MAX/sizeof(double)/(size_t)n)
@@ -1271,7 +1373,8 @@ int abs_stream_solution(const ABSStream *st, double *x)
 {
     int j;
     if (!st || !x) return 0;
-    if (st->closed || st->s.inconsistent || st->deferred > 0) return 0;
+    if (st->closed || st->s.inconsistent || st->deferred > 0 ||
+        bs_any_nonfinite(st->s.x,(size_t)st->n)) return 0;
     for (j = 0; j < st->n; j++) x[j] = st->s.x[j];
     return 1;
 }

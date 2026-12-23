@@ -18,12 +18,20 @@
 #pragma STDC FENV_ACCESS ON
 #include "affine_bundle/status_certificate.h"
 #include <fenv.h>
+#include "strict_environment.h"
 #include <limits.h>
 #include <math.h>
 #include <omp.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef ABS_TEST_VERIFIER_ALLOC
+extern void *abs_test_verifier_malloc(size_t);
+extern void *abs_test_verifier_calloc(size_t, size_t);
+#define malloc abs_test_verifier_malloc
+#define calloc abs_test_verifier_calloc
+#endif
 
 static int finite_vec(const double *x, size_t n) {
     if (!x) return 0;
@@ -34,11 +42,11 @@ static int finite_vec(const double *x, size_t n) {
 static void dot_interval(const double *a, const double *b, int n,
                          double *lo, double *hi) {
     volatile double s, p;
-    fesetround(FE_DOWNWARD);
+    if (fesetround(FE_DOWNWARD)) { *lo = *hi = NAN; return; }
     s = 0.0;
     for (int k = 0; k < n; ++k) { p = a[k] * b[k]; s = s + p; }
     *lo = s;
-    fesetround(FE_UPWARD);
+    if (fesetround(FE_UPWARD)) { *hi = NAN; return; }
     s = 0.0;
     for (int k = 0; k < n; ++k) { p = a[k] * b[k]; s = s + p; }
     *hi = s;
@@ -70,7 +78,7 @@ static double scaled_norm_dir(const double *a, int n, double extra, int have_ext
     if (e == INT_MAX) return INFINITY; /* never skip NaN as if it were zero */
     if (e == FP_ILOGB0) return 0.0;
     volatile double ss = 0.0, r, p, root, out;
-    fesetround(mode);
+    if (fesetround(mode)) return INFINITY;
     /* Scale magnitudes. A tiny negative component rounded upward toward
        zero before squaring would not supply an upper bound. */
     for (int i = 0; i < n; ++i) {
@@ -129,7 +137,7 @@ static double product_in_frame_dir(double a, double b, int E, int mode) {
     int ea = 0, eb = 0;
     double ma = frexp(a, &ea), mb = frexp(b, &eb);
     volatile double p, q;
-    fesetround(mode);
+    if (fesetround(mode)) return NAN;
     p = ma * mb;
     q = scalbn(p, ea + eb - E);
     return q;
@@ -138,10 +146,12 @@ static double product_in_frame_dir(double a, double b, int E, int mode) {
 static void dot_interval_frame(const double *a, const double *b, int n, int E,
                                double *lo, double *hi) {
     volatile double s, p;
-    fesetround(FE_DOWNWARD); s = 0.0;
+    if (fesetround(FE_DOWNWARD)) { *lo = *hi = NAN; return; }
+    s = 0.0;
     for (int k = 0; k < n; ++k) { p = product_in_frame_dir(a[k], b[k], E, FE_DOWNWARD); s = s + p; }
     *lo = s;
-    fesetround(FE_UPWARD); s = 0.0;
+    if (fesetround(FE_UPWARD)) { *hi = NAN; return; }
+    s = 0.0;
     for (int k = 0; k < n; ++k) { p = product_in_frame_dir(a[k], b[k], E, FE_UPWARD); s = s + p; }
     *hi = s;
 }
@@ -152,7 +162,7 @@ static double positive_product_lower_frame(double a, double b, int E) {
     int ea = 0, eb = 0;
     double ma = frexp(a, &ea), mb = frexp(b, &eb);
     volatile double p, q;
-    fesetround(FE_DOWNWARD);
+    if (fesetround(FE_DOWNWARD)) return NAN;
     p = ma * mb;
     q = scalbn(p, ea + eb - E);
     return q;
@@ -167,7 +177,7 @@ static double interval_abs_up(double lo, double hi) {
 static double ratio_up(double num, double den) {
     if (!isfinite(num) || !isfinite(den) || num < 0.0 || den < 0.0) return INFINITY;
     if (den == 0.0) return num == 0.0 ? 0.0 : INFINITY;
-    fesetround(FE_UPWARD);
+    if (fesetround(FE_UPWARD)) return INFINITY;
     volatile double q = num / den;
     return isfinite(q) ? q : INFINITY;
 }
@@ -178,8 +188,10 @@ static double residual_abs_up(const double *a, double b,
     volatile double rlo, rhi;
     dot_interval(a, x, n, &lo, &hi);
     if (!isfinite(lo) || !isfinite(hi)) return INFINITY;
-    fesetround(FE_DOWNWARD); rlo = lo - b;
-    fesetround(FE_UPWARD);   rhi = hi - b;
+    if (fesetround(FE_DOWNWARD)) return INFINITY;
+    rlo = lo - b;
+    if (fesetround(FE_UPWARD)) return INFINITY;
+    rhi = hi - b;
     return interval_abs_up(rlo, rhi);
 }
 
@@ -189,7 +201,7 @@ static double primal_row_up(const double *a, double b, const double *x, int n,
     if (!isfinite(da) || !isfinite(xn)) return INFINITY;
     double res = residual_abs_up(a, b, x, n);
     if (!isfinite(res)) return INFINITY;
-    fesetround(FE_UPWARD);
+    if (fesetround(FE_UPWARD)) return INFINITY;
     volatile double db = res + da * xn;
     if (!isfinite(db)) return INFINITY;
     double pert = hypot_up(da, db);
@@ -198,7 +210,7 @@ static double primal_row_up(const double *a, double b, const double *x, int n,
 
 static int valid_perm(const int *p, int n) {
     int *seen = (int *)calloc((size_t)n, sizeof(int));
-    if (!seen) return 0;
+    if (!seen) return -1;
     for (int i = 0; i < n; ++i) {
         if (p[i] < 0 || p[i] >= n || seen[p[i]]) { free(seen); return 0; }
         seen[p[i]] = 1;
@@ -266,13 +278,16 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
     if (eta_up) *eta_up = INFINITY;
     if (!A || !b || !w || !eta_up || m < n || n <= 0 || w->m != m || w->n != n)
         return 1;
+    if (!bs_gradual_underflow()) return 6;
     if (!finite_vec(A, (size_t)m*n) || !finite_vec(b, (size_t)m) ||
         !finite_vec(w->x, (size_t)n) || !finite_vec(w->scale, (size_t)n) ||
         !finite_vec(w->packed_lu, (size_t)n*n)) return 2;
-    if (!w->perm || !valid_perm(w->perm, n)) return 3;
+    int permutation = w->perm ? valid_perm(w->perm, n) : 0;
+    if (permutation < 0) return BS_VERIFY_ALLOCATION_FAILURE;
+    if (!permutation) return 3;
 
     int *pos = (int *)malloc((size_t)m * sizeof(int));
-    if (!pos) return 4;
+    if (!pos) return BS_VERIFY_ALLOCATION_FAILURE;
     for (int i = 0; i < m; ++i) pos[i] = -1;
     for (int i = 0; i < n; ++i) {
         if (!w->idx || w->idx[i] < 0 || w->idx[i] >= m || pos[w->idx[i]] >= 0 ||
@@ -287,12 +302,12 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
     double xn_up = norm_up(w->x, n), best = 0.0;
     int xn_finite = isfinite(xn_up);
     double *row_eta = (double *)malloc((size_t)m * sizeof(double));
-    if (!row_eta) { free(pos); fesetenv(&caller_env); return 6; }
+    if (!row_eta) { free(pos); fesetenv(&caller_env); return BS_VERIFY_ALLOCATION_FAILURE; }
 
     /* The source rows are independent after witness validation.  Every worker
        owns its fenv and reconstruction buffers; a source-order serial maximum
        below deliberately avoids an OpenMP floating-point reduction. */
-    int workers = 1, worker_setup_failed = 0;
+    int workers = 1, worker_setup_failed = 0, allocation_failed = 0;
     const char *thread_text = getenv("ABS_CERT_UNIQUE_THREADS");
     if (thread_text && *thread_text) {
         char *end = NULL;
@@ -306,24 +321,22 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
     workers = 1;
 #endif
 
-#pragma omp parallel num_threads(workers) shared(worker_setup_failed,row_eta)
+#pragma omp parallel num_threads(workers) shared(row_eta) reduction(|:worker_setup_failed,allocation_failed)
     {
+#ifdef ABS_TEST_UNIQUE_THREAD_HOOK
+        extern void abs_test_unique_thread_hook(int entering);
+        abs_test_unique_thread_hook(1);
+#endif
         fenv_t worker_env;
-        int worker_ok = !fegetenv(&worker_env);
+        int worker_ok = bs_gradual_underflow() && !fegetenv(&worker_env);
         double *ehi = worker_ok ? (double *)malloc((size_t)n*sizeof(double)) : NULL;
         double *elo = worker_ok ? (double *)malloc((size_t)n*sizeof(double)) : NULL;
         double *evec = worker_ok ? (double *)malloc((size_t)n*sizeof(double)) : NULL;
-        worker_ok = worker_ok && ehi && elo && evec;
-        if (!worker_ok) {
-#pragma omp atomic write
-            worker_setup_failed = 1;
+        if (!worker_ok) worker_setup_failed = 1;
+        else if (!ehi || !elo || !evec) {
+            allocation_failed = 1;
+            worker_ok = 0;
         }
-#ifdef ABS_TEST_UNIQUE_THREAD_HOOK
-        if (worker_ok) {
-            extern void abs_test_unique_thread_hook(void);
-            abs_test_unique_thread_hook();
-        }
-#endif
 #pragma omp for schedule(static)
         for (int i = 0; i < m; ++i) {
             double q = INFINITY;
@@ -334,9 +347,9 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
                     int row_finite = 1;
                     int lr = w->perm[ks];
                     const double *arow = A + (size_t)i*n;
-                    fesetround(FE_DOWNWARD);
+                    if (fesetround(FE_DOWNWARD)) row_finite = 0;
                     unique_row_pass(w->packed_lu, n, lr, w->scale[ks], arow, evec, elo);
-                    fesetround(FE_UPWARD);
+                    if (fesetround(FE_UPWARD)) row_finite = 0;
                     unique_row_pass(w->packed_lu, n, lr, w->scale[ks], arow, evec, ehi);
                     for (int j = 0; j < n; ++j) {
                         evec[j] = interval_abs_up(elo[j], ehi[j]);
@@ -357,13 +370,18 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
             row_eta[i] = q;
         }
         free(ehi); free(elo); free(evec);
-        if (worker_ok) fesetenv(&worker_env);
+        if (worker_ok && fesetenv(&worker_env)) worker_setup_failed = 1;
+#ifdef ABS_TEST_UNIQUE_THREAD_HOOK
+        abs_test_unique_thread_hook(0);
+#endif
     }
-    if (worker_setup_failed) {
-        free(pos); free(row_eta); fesetenv(&caller_env); return 6;
+    if (worker_setup_failed || allocation_failed) {
+        free(pos); free(row_eta); fesetenv(&caller_env);
+        return allocation_failed ? BS_VERIFY_ALLOCATION_FAILURE : 6;
     }
     for (int i = 0; i < m; ++i) if (row_eta[i] > best) best = row_eta[i];
-    free(pos); free(row_eta); fesetenv(&caller_env);
+    free(pos); free(row_eta);
+    if (fesetenv(&caller_env)) return 6;
     *eta_up = best;
     return isfinite(best) ? 0 : 7;
 }
@@ -372,6 +390,7 @@ int bs_verify_infinite(const double *A, const double *b, int m, int n,
                        const BSInfiniteWitness *w, double *eta_up) {
     if (eta_up) *eta_up = INFINITY;
     if (!A || !b || !w || !eta_up || m < 0 || n <= 0 || w->n != n) return 1;
+    if (!bs_gradual_underflow()) return 6;
     if (!finite_vec(A, (size_t)m*n) || !finite_vec(b, (size_t)m) ||
         !finite_vec(w->x, (size_t)n) || !finite_vec(w->z, (size_t)n)) return 2;
     fenv_t caller_env;
@@ -403,6 +422,7 @@ int bs_verify_inconsistent(const double *A, const double *b, int m, int n,
     if (eta_up) *eta_up = INFINITY;
     if (!A || !b || !w || !ytb_lo || !ytb_hi || !eta_up ||
         m <= 0 || n < 0 || w->m != m || w->pivot_row < 0 || w->pivot_row >= m) return 1;
+    if (!bs_gradual_underflow()) return 6;
     if (!finite_vec(A, (size_t)m*n) || !finite_vec(b, (size_t)m) || !finite_vec(w->y, (size_t)m)) return 2;
     int k = w->pivot_row;
     if (w->y[k] == 0.0) return 3;
@@ -422,7 +442,7 @@ int bs_verify_inconsistent(const double *A, const double *b, int m, int n,
 
     double *col = (double *)malloc((size_t)m*sizeof(double));
     double *qvec = (double *)malloc((size_t)(n > 0 ? n : 1)*sizeof(double));
-    if (!col || !qvec) { free(col); free(qvec); fesetenv(&caller_env); return 5; }
+    if (!col || !qvec) { free(col); free(qvec); fesetenv(&caller_env); return BS_VERIFY_ALLOCATION_FAILURE; }
     for (int j = 0; j < n; ++j) {
         for (int i = 0; i < m; ++i) col[i] = A[(size_t)i*n+j];
         double lo, hi; dot_interval_frame(col, w->y, m, E, &lo, &hi);

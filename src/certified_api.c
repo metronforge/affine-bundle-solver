@@ -18,6 +18,7 @@
 #include "affine_bundle/certified_api.h"
 #include "affine_bundle/solve.h"
 #include "router_diag_snapshot.h"
+#include "strict_environment.h"
 #include <math.h>
 #include <float.h>
 #include <limits.h>
@@ -208,6 +209,7 @@ static int least_squares_x(const double *A, const double *b, int m, int n,
     for(int j=0;j<n;j++)for(int i=0;i<m;i++)Ac[i+(size_t)j*m]=A[(size_t)i*n+j];
     memcpy(B,b,(size_t)m*sizeof(double)); memset(jpvt,0,(size_t)n*sizeof(int));
     dgelsy_(&M,&N,&NRHS,Ac,&LDA,B,&LDB,jpvt,&rcond,&rank,work,&lwork,&info);
+    if(!info && !finite_array(B,(size_t)n)) info=1;
     if(!info) memcpy(x,B,(size_t)n*sizeof(double));
     if(rank_out)*rank_out=rank;
     free(Ac);free(B);free(jpvt);free(work);
@@ -591,7 +593,14 @@ static int left_null_qrcp_projection(BSLeftNullQRCP *q,const double *b,int rank_
 
 int bs_generate_inconsistent_witness(const double *A,const double *b,int m,int n,BSInconsistentWitness *w) {
     if(!A||!b||!w||m<=0||n<0||!finite_array(A,(size_t)m*n)||!finite_array(b,(size_t)m))return 1;
-    memset(w,0,sizeof(*w));w->m=m;w->y=(double*)malloc((size_t)m*sizeof(double));
+    memset(w,0,sizeof(*w));
+    /* Every potential pivot has zero norm on the zero augmented matrix.
+       Preserve generator code 6 without scanning m null directions. */
+    int nonzero=0;
+    for(int i=0;i<m && !nonzero;i++) nonzero=(b[i]!=0.0);
+    for(size_t j=0;j<(size_t)m*n && !nonzero;j++) nonzero=(A[j]!=0.0);
+    if(!nonzero)return 6;
+    w->m=m;w->y=(double*)malloc((size_t)m*sizeof(double));
     double *x=(double*)malloc((size_t)(n>0?n:1)*sizeof(double));
     double *An=(double*)malloc((size_t)m*(size_t)(n>0?n:1)*sizeof(double));
     double *bn=(double*)malloc((size_t)m*sizeof(double));
@@ -692,6 +701,8 @@ static void run_unique_and_infinite_profiles(const double *A,const double *b,con
     BSUniqueWitness w={0}; double eta=INFINITY;
     int grc=unique_witness_prepare(A,b,candidate,m,n,&w), vrc=0;
     if(!grc) vrc=bs_verify_unique(A,b,m,n,&w,&eta);
+    if(candidate_certification_active && vrc==BS_VERIFY_ALLOCATION_FAILURE)
+        candidate_certification_allocation_failed=1;
     out->unique_generator_code=grc; out->unique_verifier_code=vrc;
     if(!grc && !vrc && isfinite(eta)){out->eta_unique=eta;out->accepted_status_mask|=1;}
     {
@@ -739,6 +750,9 @@ static void run_inconsistent_profile(const double *A,const double *b,int m,int n
     int grc=bs_generate_inconsistent_witness(A,b,m,n,&w), vrc=0;
     if(!grc) vrc=bs_verify_inconsistent(A,b,m,n,&w,&lo,&hi,&eta);
 
+    if(candidate_certification_active && vrc==BS_VERIFY_ALLOCATION_FAILURE)
+        candidate_certification_allocation_failed=1;
+
     /* If y^T b is interval-indeterminate, keep the verifier unchanged but
        search tiny tilts in augmented-row-normalized coordinates.  This is the
        row-scaling-equivariant analogue of the older raw-b tilt. */
@@ -777,6 +791,8 @@ static void run_inconsistent_profile(const double *A,const double *b,int m,int n
                         w.pivot_row=best;
                         double eta_try=INFINITY,lo_try=0.0,hi_try=0.0;
                         int rc_try=bs_verify_inconsistent(A,b,m,n,&w,&lo_try,&hi_try,&eta_try);
+                        if(candidate_certification_active && rc_try==BS_VERIFY_ALLOCATION_FAILURE)
+                            candidate_certification_allocation_failed=1;
                         if(rc_try==0 && isfinite(eta_try) && eta_try<best_eta){best_eta=eta_try;accepted=1;}
                     }
                     if(accepted){eta=best_eta;vrc=0;break;}
@@ -985,6 +1001,7 @@ int bs_certify_candidate(const double *A,const double *b,const double *x,
        !finite_array(A,(size_t)m*n)||!finite_array(b,(size_t)m)||
        !finite_array(x,(size_t)n))return BS_CERTIFY_INVALID_ARGUMENT;
 
+    if(!bs_gradual_underflow())return BS_CERTIFY_NUMERICAL_FAILURE;
     int previous_active=candidate_certification_active;
     int previous_failed=candidate_certification_allocation_failed;
     candidate_certification_active=1;
