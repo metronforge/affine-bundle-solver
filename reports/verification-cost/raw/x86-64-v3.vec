@@ -1,0 +1,7 @@
+src/status_certificate.c:249:23: missed: couldn't vectorize loop
+src/status_certificate.c:249:57: missed: not vectorized: no vectype for stmt: _24 = *_23;
+src/status_certificate.c:244:23: missed: couldn't vectorize loop
+src/status_certificate.c:244:23: missed: not vectorized: unsupported control flow in loop.
+src/status_certificate.c:247:27: missed: couldn't vectorize loop
+src/status_certificate.c:247:59: missed: not vectorized: no vectype for stmt: _16 = *_15;
+src/status_certificate.c:243:40: missed: statement clobbers memory: __builtin_memset (acc_41(D), 0, _90);
