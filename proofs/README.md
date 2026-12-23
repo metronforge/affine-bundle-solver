@@ -43,9 +43,8 @@ proves the zero infima under the dimension and support hypotheses in 4.3.
 
 [Examples](ABS/CertificateExamples.lean) include the false zero-radius case
 from [#69](https://github.com/metronforge/affine-bundle-solver/issues/69).
-The real bound there is strictly positive. Fixing the arithmetic and
-[qualifying the IEEE 754 checker](https://github.com/metronforge/affine-bundle-solver/issues/70)
-remain separate. The extension in [#82](https://github.com/metronforge/affine-bundle-solver/issues/82)
+The real bound there is strictly positive. The [verifier replay](../reports/verifier-correction/README.md) checks the
+corrected implementation on finite inputs including this case. The extension in [#82](https://github.com/metronforge/affine-bundle-solver/issues/82)
 is outside this proof.
 
 These results describe exact mathematics. Neither the operational classifier

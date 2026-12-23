@@ -24,9 +24,9 @@ See the [clean build and audit instructions](proofs/README.md) and
 [verification record with the CI run](https://github.com/metronforge/affine-bundle-solver/issues/84#issuecomment-7975348102).
 
 Theorem 4.2 proves a nearby-system guarantee over the reals given valid local
-bounds. Producing these bounds in IEEE 754 arithmetic remains under
-[#69](https://github.com/metronforge/affine-bundle-solver/issues/69) and
-[#70](https://github.com/metronforge/affine-bundle-solver/issues/70).
+bounds. The [verifier replay](reports/verifier-correction/README.md) records
+the v0.5.0 overflow correction, exact rational checks and remaining limits
+of the IEEE 754 implementation.
 The native library builds independently of Lean.
 
 ## What it does
@@ -253,7 +253,7 @@ done
 
 # property batteries
 python3 tests/pbt_equivalence_orbits.py         # 8,335 checks
-python3 tests/pbt_certificate_equivariance.py   # 2,271 checks
+python3 tests/pbt_certificate_equivariance.py   # 2,699 checks
 
 # check direct property evidence and the immutable benchmark package
 python3 tests/check_paper_claims.py

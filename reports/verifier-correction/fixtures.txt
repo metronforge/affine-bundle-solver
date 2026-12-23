@@ -1,0 +1,20 @@
+integer-control ranks=(8, 8) augmented_sha256=230ada04cc9241f783f15d9ed4ae86527e14876ca0837b7838428dfe9368e2a4
+rounded-product ranks=(8, 9) augmented_sha256=3e4653f9610eaa4a4120bada6c1babd205d21e05b830f4fef8cfee16489e25f3
+initial product max absolute error=7.150952e-16
+last-row-1e-12 ranks=(8, 9) augmented_sha256=ccfa87d3683ba2e90f90deca9f793819cf80f0a6d77f6790a53493f0aef189c2
+last-row-1e-09 ranks=(8, 9) augmented_sha256=e79f171b38f16f8ae40209814cf355faf6427a27cd03f019bb597756b1f7da3e
+last-row-1e-06 ranks=(8, 9) augmented_sha256=fa9bc34505cba650c8f3a72b634efff828440a754b8dbb7cefa944031c814d1d
+last-row-0.001 ranks=(8, 9) augmented_sha256=2d89328e886febca00d6d3ea76b9b9bbead9bcc506b70908e52b8322d2405ef6
+last-row-0.1 ranks=(8, 9) augmented_sha256=5a3a7b6235624ed8ba06338749a2ce569eff373759f983d66d31cee48103a97d
+degenerate case: ||P_null b0|| = 5.217e-15, 4 of 41 candidates accepted, first interval [1.388e-15, 2.956e-15]
+controlled case: delta = 1.716e-07, rc=0, interval [4.290e-08, 4.290e-08], eta = 1.964e-15
+eps=1e-12 eta_unique=7.987e-13 eta_inconsistent=2.008e-15
+eps=1e-09 eta_unique=7.985e-10 eta_inconsistent=2.002e-15
+eps=1e-06 eta_unique=7.985e-07 eta_inconsistent=2.055e-15
+eps=1e-03 eta_unique=7.982e-04 eta_inconsistent=1.900e-15
+eps=1e-01 eta_unique=7.628e-02 eta_inconsistent=1.910e-15
+rounded-product-adversarial eta_inconsistent=1.436e-15 (4/41 candidates accepted, ||P_null b0||=5.22e-15)
+PRIMARY PASS
+integer-mirror ranks=(4, 4) augmented_sha256=6402fe39bfc2e771cca0f740f96b7fb6f4bf3d92fde7ba256b9ee7ab5e0f456c
+rank-deficient-compatible eta_unique=1.077e-15 eta_infinite=8.196e-16 eta_inconsistent=2.204e-15
+MIRROR PASS

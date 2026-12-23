@@ -1,8 +1,8 @@
 # Proof index
 
-[Reviewed manuscript at 21e2b68f](https://github.com/metronforge/affine-bundle-solver/blob/21e2b68fc9cabf3f4a350105f571456ab7268026/paper.tex) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84)
+[Reviewed manuscript at 93f4ef9a](https://github.com/metronforge/affine-bundle-solver/blob/93f4ef9ac342cbd8465b069fb6f39d15c1a923fe/paper.tex) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84)
 
-Manuscript SHA-256 `e1cc149fa5d88bdc8d7b6f5bbb41b2f73426da95125dee35db5e74d54c58522d`
+Manuscript SHA-256 `05bc0df18b46af89b2fabf39bfdb8f4e62e8c0e2adff1638a5ae8a83f5fda153`
 
 The foundation uses finite row and column types, real scalars and Euclidean norms.
 It admits empty dimensions. Geometry uses any finite-dimensional real inner product space V,
@@ -169,7 +169,7 @@ common normalization on both sides.
 [Soundness](ABS/Soundness.lean) has no route or source-status hypothesis.
 The proof assumes valid real enclosures. Finiteness of the C outputs alone
 does not establish these premises. See the false-zero example and the IEEE 754
-obligations in [#69](https://github.com/metronforge/affine-bundle-solver/issues/69)
+regressions in [#69](https://github.com/metronforge/affine-bundle-solver/issues/69)
 and [#70](https://github.com/metronforge/affine-bundle-solver/issues/70).
 [CertificateExamples](ABS/CertificateExamples.lean) also checks duplicate
 indices, a zero pivot and intervals touching zero.
