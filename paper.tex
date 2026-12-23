@@ -56,7 +56,7 @@ g=(I-P)a,\qquad \rho=\beta-a^Tx
 \]
 give an exact insertion calculus: a nonzero \(g\) grows the bundle by one normal direction, whereas a zero \(g\) separates redundancy from contradiction.
 
-In finite precision the fast router separates numerical status, epistemic strength, a supported numerical-rank interval, and fixed-solution quality. Rows near a rank transition remain unresolved rather than being forced into a binary decision. The solver acquires information adaptively through guarded direct solves, canonical prefix bundles, tangent probes, exact guarded insertion, compressed correction, independent validation, and rank-aware fallback. For rank increases based on rounded compressed rows, we require verified formation and factorization bounds on the selected rows. They certify an exact source-rank lower bound. Direct source routes use their own numerical checks. Independent row evidence may be parallelized while information-changing bundle growth remains serialized.
+In finite precision the fast router separates numerical status, epistemic strength, a route-dependent operational rank interval, and fixed-solution quality. Rows near a rank transition remain unresolved rather than being forced into a binary decision. The solver acquires information adaptively through guarded direct solves, canonical prefix bundles, tangent probes, exact guarded insertion, compressed correction, held-out validation, and rank-aware fallback. For rank increases based on rounded compressed rows, we require verified formation and factorization bounds on the selected rows. They certify a lower bound on exact source rank. A numerical rank at a prescribed cutoff requires separate evidence. Direct source routes use their own numerical checks. Independent row evidence may be parallelized while information-changing bundle growth remains serialized.
 
 The principal certification result is path independent. Three compact proof-object types target exact uniqueness, exact consistency with nonuniqueness, and exact inconsistency. A separate strict arithmetic checker derives, rather than trusts, an outward upper bound \(\eta_S\) for a common source-relative rowwise perturbation measure. With valid outward enclosures, acceptance implies the existence of a nearby real system within \(\eta_S\) of the corresponding exact type. The audit API attempts all three types independently of the fast router and therefore returns a router-independent nearby-status profile \(\boldsymbol{\eta}=(\eta_{\rm uniq},\eta_{\rm inf},\eta_{\rm inc})\), with rejected coordinates reported as unavailable. These coordinates are existence upper bounds, not confidence scores: the exact status sets are not topologically separated, and at a compatible source with $m\ge n$, rank below $n$ and no zero augmented rows, all three infima vanish. The theorem therefore does not require a rounding-error proof for every internal routing branch, while the profile avoids letting that router decide which certified alternatives are visible.
 
@@ -76,7 +76,7 @@ The contributions are deliberately narrow.
 \begin{enumerate}[label=(\roman*)]
 \item We give the canonical affine-bundle insertion calculus and separate exact row semantics from finite-precision status, epistemic certainty, supported rank interval, and fixed-solution quality.
 \item We derive a route-independent nearby-status theorem based on three typed proof objects for exact uniqueness, exact nonuniqueness with consistency, and exact inconsistency. The verifier owns every reported radius, and the audit API attempts all three types to expose a router-independent status-proximity profile rather than a single router-selected number. For the left-null inconsistency object we also make the proof map equivariant under independent nonzero row scalings and evaluate its critical products in a common exponent frame, so certificate availability is not tied to the arbitrary stored amplitude of the witness.
-\item We isolate bundle-native tangent screening and an information-adaptive router combining guarded direct solves, canonical prefix bundles, exact growth, compressed evidence, independent validation, and rank-aware fallback. We also give an a-posteriori provenance theorem that prevents rounded compressed rows from raising a deterministic source-rank lower bound unless their formation error, QR residual, orthogonality defect, and triangular conditioning jointly certify that promotion.
+\item We isolate bundle-native tangent screening and an information-adaptive router combining guarded direct solves, canonical prefix bundles, exact growth, compressed evidence, held-out validation, and rank-aware fallback. We also give an a-posteriori provenance theorem that prevents rounded compressed rows from raising a deterministic source-rank lower bound unless their formation error, QR residual, orthogonality defect, and triangular conditioning jointly certify that promotion.
 \item We identify the safe parallelism rule: evidence attached to rows is independent while the bundle is fixed, whereas information growth changes the state and remains causal.
 \item We provide regression, adversarial-certificate, high-precision shadow, transformation, concurrency, and application-motivated experiments, together with machine-scoped comparisons across representative dense regimes.
 \end{enumerate}
@@ -240,7 +240,7 @@ At system level the fast API reports
 \[
  \mathcal R=(S,C,[r_-,r_+],\eta_x),
 \]
-where $S$ is a finite-precision status, $C\in\{\text{deterministic},\text{randomized},\text{unresolved}\}$ is epistemic strength, $[r_-,r_+]$ is the supported numerical-rank interval, and $\eta_x$ in this tuple is the router diagnostic for $x_{\rm route}$ on deterministic \textsc{unique} results. For a candidate $x$ the implemented quantity is
+where $S$ is a finite-precision status, $C\in\{\text{deterministic},\text{randomized},\text{unresolved}\}$ is epistemic strength, $[r_-,r_+]$ is the operational rank interval under the stated policy, and $\eta_x$ in this tuple is the router diagnostic for $x_{\rm route}$ on deterministic \textsc{unique} results. For a candidate $x$ the implemented quantity is
 \[
 \eta_x(x)=\max_i
 \frac{|a_i^Tx-b_i|}{|b_i|+\|a_i\|_2\|x\|_2}.
@@ -437,7 +437,15 @@ The trusted kernel does not assume a documented backward-error constant for QRCP
  \|R^{-1}\|_2\le \frac{\|X\|_2}{1-\rho}
  \le \frac{\|X\|_F}{1-\rho}.
 \]
-The matrix products used in these checks are widened by standard $\gamma_k$-type floating-point envelopes \citep{Higham2002}. Theorem~\ref{thm:rank-provenance} bounds exact source rank from verified inputs. Positivity alone gives no separation from a relative singular-value cutoff. For example, $\operatorname{diag}(1,\delta)$ has exact rank two for every $\delta>0$, even below such a cutoff. A numerical-rank guarantee would also need quantitative separation at the declared scale. If the inequality fails, the router either falls back to a source-row proposal subject to the same provenance contract or leaves the rank interval unresolved.
+The matrix products used in these checks are widened by standard $\gamma_k$-type floating-point envelopes \citep{Higham2002}. Theorem~\ref{thm:rank-provenance} bounds exact source rank from verified inputs. For a specified relative cutoff $0\le\tau<1$ on the original matrix, write
+$r_\tau(A)=\#\{i:\sigma_i(A)>\tau\sigma_1(A)\}$. With $0<\delta<\tau<1$,
+$\operatorname{diag}(1,\delta)$ has exact rank two and $r_\tau=1$.
+To infer $r_\tau(A)\ge r$ one sufficient condition is a verified
+$\sigma_r(A)\ge L>\tau U$ with $U\ge\sigma_1(A)$. The positive margin in
+Theorem~\ref{thm:rank-provenance} alone supplies no such comparison.
+The operational interval $[r_-,r_+]$ depends on the numerical route
+and need not enclose the exact rank or a prescribed $r_\tau(A)$.
+Section~\ref{sec:route-evidence} describes the response to a failed check.
 
 This theorem also explains an asymmetry of held-out validation. Testing fresh source combinations against a candidate span can reveal a \emph{missing} source direction, but it cannot prove that the candidate span contains no extra rounded direction: if $\operatorname{row}(A)\subsetneq\widehat S$, every exact source row still validates against $\widehat S$. Therefore increasing the number of random validators cannot replace formation provenance. Validator rows may still propose growth or reject a compressed candidate, but any validator-induced deterministic rank increase is subject to the same theorem.
 
@@ -743,7 +751,16 @@ For the production choice $s=2$, the idealized Gaussian model also gives a simpl
 \le 1-\exp\!\left(-\frac{\tau^2}{2\gamma^2}\right)
 \le \frac{\tau^2}{2\gamma^2}.
 \]
-This follows because $\chi_2^2$ is exponential with survival function $e^{-t/2}$. The bound is intentionally only an idealized orientation for the screen: the production implementation uses reproducible pseudorandom dense probes rather than a theorem-level Gaussian generator, and no end-to-end failure probability is inferred from it. Correctness is protected by guarded insertion and independent validation. Indeed the joint standard normal density in polar coordinates gives $\int_0^{\tau/\|g\|} r\exp(-r^2/2)\,dr=1-\exp(-\tau^2/(2\|g\|^2))$, including zero at $\tau=0$. Conditioning also works for a direction independent of the current draw. Selecting a row or updating a state using the same probes requires a separate argument before reusing this law.
+Integrating the joint standard normal density in polar coordinates gives
+$\int_0^{\tau/\|g\|} u\exp(-u^2/2)\,du=1-\exp(-\tau^2/(2\|g\|^2))$.
+The same law holds conditionally given a nonzero $g$ independent of the
+current draw. A state selected using earlier data can use this argument
+with fresh independent Gaussian columns. Reusing columns that influenced
+the choice of $g$ requires a new argument. For example, in dimension at
+least three one can select a nonzero vector orthogonal to two observed
+columns and make both pairings vanish. The implementation uses normalized,
+reproducible pseudorandom probes. The idealized law gives no end-to-end
+failure probability for the adaptive scan.
 
 When a true growth direction \(q=g/\|g\|\) is accepted, the tangent probes are updated by
 \[
@@ -760,54 +777,118 @@ Suppose \(a^Tz=\beta\) is redundant with respect to \(\Bun=(R,\ell)\). If \(\Bun
 Because \(a\in R\subseteq R^+\), coefficient dependence persists. A compatible canonical extension changes the anchor by vectors orthogonal to the previously accepted normal space, so \(a^T(x^+-x)=0\). Hence \(a^Tx^+=a^Tx=\beta\).
 \end{proof}
 
-This proposition justifies screening many rows against a snapshot of the current bundle. The implementation does not screen the entire tail at once because that would lose early saturation when \(\rank P=n\); instead it uses adaptive finite windows.
+The proposition concerns exact redundancy. A small numerical probe score
+does not establish that hypothesis. Rows in a window are screened against
+a common snapshot. The implementation does not screen the entire tail at once because that would lose early saturation when \(\rank P=n\); instead it uses adaptive finite windows.
 
 \section{The information-adaptive solver}\label{sec:solver}
 The exact bundle semantics does not prescribe a particular backend representation. The router stores an orthonormal normal basis \(Q\in\R^{n\times r}\) and canonical anchor \(x\), so that \(P=QQ^T\) is implicit. The router chooses how much information to acquire before deciding whether a row or block changes the state.
 
 \subsection{Guarded unique lane}
-If a tiny initial growth probe shows immediate independent growth, the solver first attempts a square \(n\times n\) core built from the first \(n\) normalized rows. It performs LU with partial pivoting, estimates the reciprocal condition number, and accepts the lane only when the core is safely conditioned. One refinement step is then performed with the same LU factors, followed by a deterministic scan of the full input. The final scan determines whether the candidate is a true unique solution or whether a later row contradicts it.
-
-The LU and condition-estimation components are classical LAPACK operations; no novelty is claimed for them. The bundle contribution is the routing rule: a cheap lane is allowed only when its result can be certified against the original equality system, otherwise the state falls back to a rank-aware route.
+For $n\ge48$ the default router tests a short initial prefix for growth.
+When all tested rows grow the state and $m\ge n$, it tries the first $n$
+normalized source rows as a square core. It factors the core by LU with
+partial pivoting, requires estimated reciprocal condition number at least
+$10^{-8}$, attempts one refinement step and scans all source rows.
+A deterministic \textsc{unique} exit also requires the route-local quality
+test. A failed conditioning check passes control to a prefix route.
+A compatible LU candidate that misses the quality threshold leads to a
+global sketch. A proposed contradiction requires source arbitration.
 
 \subsection{Rank-aware prefix and tail}
-For larger problems a block prefix of up to \(n\) rows is normalized and canonicalized by QR with column pivoting on the transposed core. Near the declared numerical-rank threshold, a small-core SVD is used to preserve the \textsc{undecidable} state.
+The automatic route inserts source rows until saturation, a contradiction,
+a grey decision or a redundancy streak. For example, a full prefix can
+close by a source compatibility scan without forming any sketch.
+The block route uses $p=\min(m,n)$ source rows. It applies column-pivoted
+QR (QRCP) to the transposed normalized core and checks provenance for its
+prefix rank. Near a core rank boundary it also consults a small-core SVD.
 
-If the prefix already has full rank, a deterministic closure scan finishes the problem. Otherwise router attempts the tangent tail. With two tangent probes, each row is screened using its normalized compatibility residual and tangent signature. Obvious redundancy is skipped. A suspicious row is sent to exact guarded bundle insertion. If the insertion lands in the numerical-rank grey band, the tangent lane aborts and returns to the rank-aware core.
+For a block prefix with $n\ge192$ and $n-r\le256$, the router can try two
+tangent probes on the remaining rows. A suspicious row triggers guarded
+insertion. A grey insertion terminates this attempt. Growth beyond the
+verified prefix on this path requires source arbitration.
 
-For a sufficiently mature prefix and a long tail, the row screen is parallelized in windows. After 32 consecutive redundant rows, up to 2048 rows are evaluated in parallel against the same bundle snapshot. If no candidate is found, the whole window is skipped. If candidates exist, only the first candidate is acted upon; information after that point is considered stale because the bundle may change. This preserves causal early saturation while still exploiting row independence.
+With multiple threads and initial prefix rank at least $n/2$, the scan can
+open a parallel window after 32 consecutive redundant rows, provided it has
+passed the previous window and the remaining rows contain at least $10^6$
+coefficients. Up to 2048 rows use the same snapshot. With no hit, the scan
+advances past the window. Otherwise it tries only the first hit and
+rescreens the suffix against the resulting state. Contributions already
+accumulated for validation are counted once.
 
-\subsection{Sketch correction and validation}
-If tangent screening is unavailable or inconclusive, router builds a sparse compressed remainder. In the current configuration the sketch size is
+\subsection{Sketch correction and validation}\label{sec:sketch-size}
+Let $p$ count consumed source rows, including redundant rows, and let $r$
+be the current rank. Both the automatic and block-prefix remainder sketches
+use the augmented defect $d=n+1-r$. With $F(d)=d+\lfloor d/8\rfloor+4$,
+the allocated row count is
 \[
-k=d+\left\lfloor\frac d8\right\rfloor+4,
+ k=\max(1,\min(m-p,F(d))).
 \]
-where \(d\) is the remaining rank defect, and the sparse sketch uses one contribution per input row together with two independent validation combinations. Sparse embeddings and their dimension/sparsity tradeoffs are classical \citep{ClarksonWoodruff2013,NelsonNguyen2013}; the choice above is an empirical router parameter rather than a new embedding theorem.
+The extra coordinate accounts for the right-hand side. With no remaining
+rows the allocation still has one slot and contributes no new evidence.
+The block route can make up to three correction passes. At current
+candidate rank $r'$ it recomputes $d'=n+1-r'$ and takes
+$k'=\max(1,\min(k,m-p,F(d')))$. The global route instead uses
+$k_{\rm global}=\max(1,\min(m,\alpha(n+1)))$ on the entire input.
+These sizes are empirical choices within the family of sparse embeddings
+\citep{ClarksonWoodruff2013,NelsonNguyen2013}.
 
-A key implementation rule is that neither a sketch row nor a validator is treated as an exact source-row witness merely because its exact-arithmetic formula is a source combination. Floating-point formation may add a component transverse to $\operatorname{row}(A)$, and normalization can amplify that component after cancellation. Each primary sketch row, validation row, and correction-sketch row therefore carries a source-trace formation envelope $\epsilon_i$. These rows may propose a new direction or reject a compressed candidate, but they raise the deterministic source-rank lower bound only after Theorem~\ref{thm:rank-provenance} certifies the selected set. A residual of the compressed model is likewise never promoted directly to source-level inconsistency. Fresh correction sketches are drawn only for the remaining defect. Independent held-out validation is kept separate from the adaptive routing state in light of known fragility of fixed linear sketches under adaptive inputs \citep{HardtWoodruff2013}; its logical role is one-sided, since it can expose missing source directions but cannot rule out an artificial extra direction already present in the candidate span.
+By default each input row contributes to one sketch bucket and two
+separately generated validation combinations. A validator can reveal a
+missing direction but cannot exclude an extra direction created by
+rounding. On the block route a validator may itself enter the candidate.
+Any such row used for promotion needs its own formation bound. A reused
+validator no longer supplies independent evidence for the state it helped
+select \citep{HardtWoodruff2013}.
 
 \subsection{Orthogonalization kernel}
-For small accepted rank, the router uses two-pass modified Gram--Schmidt style projection. For larger rank (empirically \(r\ge96\)), the same operation is reorganized as two classical matrix-vector projections,
+The mathematical basis $Q\in\R^{n\times r}$ has orthonormal columns.
+The C array stores those vectors consecutively as the rows of $B=Q^T$.
+Each of the two classical Gram--Schmidt passes (CGS2) computes
 \[
-g\leftarrow g-Q(Q^Tg),
+ c=Bg,\qquad g\leftarrow g-B^Tc.
 \]
-repeated twice. This reduces synchronization and improves vector-kernel efficiency without changing the bundle operation. Reorthogonalized classical Gram--Schmidt and low-synchronization variants are established techniques \citep{CarsonLundMaOktay2024,CarsonMa2024}.
+All coefficients use the same vector at the start of that pass. For
+$r<96$ explicit loops compute and apply them. For $r\ge96$ BLAS reads
+the same memory as column-major $Q$ and performs two matrix-vector calls
+per pass. This empirical switch preserves the projection operator of
+Lemma~\ref{lem:orth-envelope} in exact arithmetic
+\citep{CarsonLundMaOktay2024,CarsonMa2024}.
 
-\subsection{Router summary}
-At a high level the production router is:
+\subsection{Router summary and rank evidence}\label{sec:route-evidence}
+The default router distinguishes the following sources of evidence.
 \begin{enumerate}
-\item Build a tiny exact growth probe.
-\item If immediate growth is observed, attempt the guarded square unique lane.
-\item If the fast lane is not accepted, build a canonical rank-aware prefix bundle.
-\item If the prefix is full rank, perform deterministic compatibility closure.
-\item Otherwise attempt tangent-tail screening with exact guarded growth and adaptive parallel windows.
-\item If tangent screening is unavailable, inconclusive, or numerically grey, use sparse correction plus independent validation.
-\item Require Theorem~\ref{thm:rank-provenance} for a claimed increase from rounded compressed, validation or correction rows. Failed provenance alone gives no increase. Check source rows directly, escalate to source factorization or retain an unresolved interval.
+\item Guarded LU and direct prefix insertion can close on source equations
+alone. In contrast, the block prefix checks its selected factorized rows.
+\item Compressed QRCP and, near a boundary, the core SVD propose rank.
+Promotion using rounded sketch, validation or correction rows requires
+the verified bounds of Theorem~\ref{thm:rank-provenance} for a supporting
+set. A failed check gives no increase. The automatic route can check
+closure at an existing prefix rank of at most eight without growth.
+Otherwise the router can return to source rows or defer the decision.
+A compressed residual alone cannot establish source inconsistency.
+\item Source arbitration can try a sampled square source core or QRCP
+on the transposed row-normalized source. Source QRCP counts diagonal
+magnitudes above the growth threshold and at least the dependence
+threshold, respectively. Unequal counts leave an interval. For equal
+positive counts the selected rows undergo a provenance check. Failure
+can reduce the supported lower endpoint to a verified prefix and leave
+the upper endpoint at the proposed rank.
+\item For an unresolved result the metadata use the source interval
+when available, then the core interval, otherwise the reported rank
+at both ends. A randomized acceptance uses $[r,\min(m,n)]$.
+A deterministic point decision uses $[r,r]$. A failed execution gives
+no rank evidence.
 \end{enumerate}
-
-The guarded LU lane checks the source core's conditioning and compatibility, and direct guarded prefix insertion can close before any compressed proposal. A factorized prefix can itself use the formation guard. Source QRCP uses its own rank bands and may test selected rows. The operational interval records the route's evidence under the numerical policy. An exact rank bound and a numerical rank decision at a relative cutoff have different hypotheses. Nearby-status certification addresses a separate question.
-
-The important point is that LU, QRCP, SVD, sketching, and reorthogonalization are subordinate to the same state \(\Bun\). They are mechanisms for answering questions asked by the bundle semantics, not competing central representations.
+For example, $I_{48}$ with unit right-hand sides takes the direct LU
+exit with interval $[48,48]$ and zero formation checks. In a four-row
+control the first three rows are $(1,0)$ and the last is $(1,2^{-50})$,
+again with unit right-hand sides. With seed 11 the last two rows cancel
+in the first coordinate of a sketch bucket. Normalization gives a
+rank-two core proposal. The guard declines that promotion and a source
+scan closes at $[1,1]$, although the exact source rank is two.
+The nearby-system guarantee of Theorem~\ref{thm:status-soundness} depends
+on a separate accepted witness and valid enclosures for its construction.
 
 \section{Parallelism: evidence versus state mutation}\label{sec:parallel}
 Parallelism is introduced only where the mathematics permits independent computation for a fixed bundle.
@@ -840,7 +921,21 @@ is mathematically valid. This resembles TSQR, whose binary reduction structure i
 This negative result is useful. Associativity identifies a legal parallel decomposition, but the best computation is not necessarily the most symmetric one. For the present solver, coarse bundle-tree parallelism duplicates too much state work; fine-grained evidence parallelism is better aligned with the information-adaptive objective.
 
 \section{Complexity perspective}
-At rank $r$ an explicit basis projection costs $O(nr)$ in addition to reading the row. A screen with $s$ probes costs $O(sn)$. Let $q$ count actual screen evaluations, including stale-window rescans, $h$ the number of guarded attempts, including rejections, grey outcomes and retries, and $r_{\max}$ the largest rank visited. The scan and projection work is $O(qsn+hn(1+r_{\max}))$. With one screen per row and positive maximum rank this becomes $O(msn+hnr_{\max})$. Many suspicious rows can pass to projection and then prove redundant, so successful growth alone cannot bound $h$. Factorizations, formation checks and validation carry separate costs.
+At rank $r$, projecting a row against the basis costs $O(nr)$ in addition
+to reading the row. Let $q$ count actual row screens, including rescans,
+$s$ the number of probes, $h$ the number of guarded insertion attempts
+and $r_{\max}$ the maximum rank visited. Count rejected and grey attempts
+and retries in $h$. The dense scan and projection work is
+\[
+ O\bigl(qsn+hn(1+r_{\max})\bigr).
+\]
+With one screen per input row, $q=m$. In a two-thread control with 5,432
+tail rows, all 2,048 rows in one window flagged the same missing direction.
+Only the first hit was inserted. Rescreening the other 2,047 gave
+$q=7{,}479$, $h=1$ and one rank increase. Conversely a grey attempt
+costs a projection without increasing rank. Thus final rank alone does
+not bound the scan. Factorizations, formation checks, validation and
+probe maintenance require separate accounting.
 
 The sparse correction route has an input scan plus a small core whose dimension tracks the remaining defect, while the full-rank route reduces the problem to one square core plus deterministic closure. Thus no single asymptotic formula describes every branch. A useful summary is that the router attempts to keep the dominant tall-system work near one or a few passes over \(A\), plus polynomial work in the discovered rank or remaining defect, escalating to more general rank-aware factorization only when the numerical geometry requires it.
 
@@ -1052,10 +1147,9 @@ The following constants describe the current implementation numerical policy and
 \item square-LU lane reciprocal condition gate: $10^{-8}$;
 \item compressed-core rank decision: pivoted QR of the compressed core with relative diagonal tolerance $10^{-11}$; the decision is treated as ambiguous when the last retained diagonal ratio is below $10^{-9}$ or the first rejected ratio exceeds $10^{-13}$, and an SVD of the core then supplies the rank interval, counting singular-value ratios $\sigma_i/\sigma_1$ above $10^{-9}$ toward the lower bound and above $10^{-12}$ toward the upper bound; a ratio inside $[10^{-12},10^{-9}]$ leaves the core rank unresolved;
 \item compressed-core residual gates: a relative core residual above $10^{-8}$ is rejection evidence against the compressed core, never a source contradiction, and leads to \textsc{undecidable} or to a source-level closure depending on the route; on the automatic compressed-core route a residual above $10^{-11}$ already hands the decision to a guarded source-level check;
-\item the certificate-critical projection is two-pass matrix-form CGS2; at about $r=96$ the implementation switches from explicit coefficient loops to the BLAS matrix-vector backend, not to a different mathematical operator;
-\item tangent tail uses two probes and two independent validators;
-\item adaptive parallel window activates after 32 consecutive redundant rows, with a window of up to 2048 rows;
-\item sparse correction core size $k=d+\lfloor d/8\rfloor+4$ with one sparse contribution per input row and two validation combinations.
+\item CGS2 uses explicit loops for $r<96$ and BLAS for $r\ge96$;
+\item the tangent tail uses two probes and two validators. Parallel windows of up to 2048 rows require multiple threads, prefix rank at least $n/2$, a redundancy streak of at least 32, no pending window suffix and at least $10^6$ remaining coefficients;
+\item with $F(d)=d+\lfloor d/8\rfloor+4$, $d=n+1-r$ and $p$ consumed rows, the remainder uses $k=\max(1,\min(m-p,F(d)))$. Corrections recompute $d$ at the new rank and add the original $k$ to the minimum as a cap. The global size is $\max(1,\min(m,\alpha(n+1)))$. Defaults are $\alpha=2$, one contribution per row and two validation combinations.
 \end{itemize}
 The rank thresholds were calibrated against explicit rank-transition families to create a deliberate no-claim region between resolved dependence and resolved growth. The implementation expands that region by the measured orthogonality-defect envelope rather than treating the scalar projection residual as exact. These numerical-policy constants remain implementation parameters rather than properties of the underlying exact bundle.
 
