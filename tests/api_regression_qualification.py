@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 from dataclasses import asdict, dataclass
 import json
+import math
 import os
 from pathlib import Path
 import resource
@@ -17,7 +18,7 @@ from typing import Any
 from api_regression_binding import invoke_legacy, load_library
 from api_regression_corpus import discover_cases, load_manifest, sha256_file
 from api_regression_decisions import policy_variants
-from api_regression_runner import call_combined
+from api_regression_runner import STATUS, call_combined
 
 
 MODES = (
@@ -41,6 +42,9 @@ class QualificationSummary:
     expected_invocations: int
     attempted_invocations: int
     completed_invocations: int
+    successful_invocations: int
+    expected_refusals: int
+    unexpected_failures: int
     skipped_invocations: int
     mode_counts: dict[str, int]
     mode_status_counts: dict[str, dict[str, int]]
@@ -55,7 +59,7 @@ class QualificationSummary:
     binary_sha256: dict[str, str]
 
     def validate(self) -> None:
-        if self.unique_case_count != 36 or len(set(self.unique_case_ids)) != 36:
+        if self.unique_case_count != 36 or len(self.unique_case_ids) != 36 or len(set(self.unique_case_ids)) != 36:
             raise ValueError(f"unique case count/IDs invalid: {self.unique_case_count}")
         required = expected_invocations(self.unique_case_count)
         if self.expected_invocations != required:
@@ -71,9 +75,27 @@ class QualificationSummary:
             raise ValueError(f"skipped invocations: {self.skipped_invocations}")
         if set(self.mode_counts) != set(MODES):
             raise ValueError(f"missing/extra qualification mode: {sorted(self.mode_counts)}")
+        if set(self.mode_status_counts) != set(MODES):
+            raise ValueError("missing/extra mode status counts")
+        refusals = 0
         for mode in MODES:
+            observed = self.mode_status_counts[mode]
+            allowed = {"1", "2", "3", "5"} if mode == "legacy_diagnostic" else {
+                "UNIQUE", "INFINITE", "INCONSISTENT", "UNDECIDABLE"
+            }
+            if (not set(observed) <= allowed or
+                    any(type(n) is not int or n < 0 for n in observed.values()) or
+                    sum(observed.values()) != self.unique_case_count):
+                raise ValueError(f"{mode}: invalid status counts {observed}")
+            refused = observed.get("5" if mode == "legacy_diagnostic" else "UNDECIDABLE", 0)
+            if refused == self.unique_case_count:
+                raise ValueError(f"{mode}: no point status established on any case")
+            refusals += refused
             if self.mode_counts[mode] != self.unique_case_count:
                 raise ValueError(f"mode {mode} completed {self.mode_counts[mode]} cases")
+        if (self.unexpected_failures != 0 or self.expected_refusals != refusals or
+                self.successful_invocations != required - refusals):
+            raise ValueError("inconsistent qualification outcome counts")
         if self.wall_seconds <= 0.0 or self.peak_rss_kib <= 0:
             raise ValueError("resource measurements are absent")
         if not self.solver_commit or not self.solver_source_commit or not self.binary_sha256:
@@ -84,7 +106,16 @@ class QualificationSummary:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]):
-        return cls(**{**payload, "unique_case_ids": tuple(payload["unique_case_ids"])})
+        fields = dict(payload)
+        fields["unique_case_ids"] = tuple(fields["unique_case_ids"])
+        # Older v1 reports contain only the per-mode status histograms.
+        if not {"successful_invocations", "expected_refusals", "unexpected_failures"} & fields.keys():
+            counts = fields["mode_status_counts"].values()
+            refused = sum(c.get("5", 0) + c.get("UNDECIDABLE", 0) for c in counts)
+            failed = sum(c.get("4", 0) + c.get("FAIL", 0) for c in counts)
+            fields.update(successful_invocations=fields["completed_invocations"] - refused - failed,
+                          expected_refusals=refused, unexpected_failures=failed)
+        return cls(**fields)
 
 
 def _git(repository: Path, *arguments: str) -> str:
@@ -119,22 +150,51 @@ def qualify(fixture_root: Path, repository: Path) -> QualificationSummary:
     policies = policy_variants(library)
     counts = {mode: 0 for mode in MODES}
     statuses = {mode: Counter() for mode in MODES}
-    attempted = completed = skipped = 0
+    attempted = completed = skipped = point_answers = refusals = 0
     for case in cases:
+        legacy_status = None
         for mode in MODES:
             attempted += 1
+            label = f"{case.case_id}/{mode}"
             if mode == "legacy_diagnostic":
                 code, result = invoke_legacy(library, case.A, case.b)
-                status = str(int(result.router_meta[0]))
+                if code:
+                    raise RuntimeError(f"{label}: return code {code}")
+                meta = result.router_meta
+                status = str(int(meta[0]))
+                name = legacy_status = STATUS.get(meta[0])
+                raw_class = STATUS.get(meta[9])
+                rank, lo, hi, error = meta[2], meta[3], meta[4], meta[10]
+                quality = policies["default"].quality_threshold
             else:
                 policy_name = mode.removeprefix("combined_")
-                observation = call_combined(
-                    case, policies[policy_name], library=library
-                )
-                code = observation.return_code
-                status = observation.operational.status
-            if code not in (0, 2):
-                raise RuntimeError(f"{case.case_id}/{mode}: return code {code}")
+                policy = policies[policy_name]
+                observation = call_combined(case, policy, library=library)
+                if observation.return_code:
+                    raise RuntimeError(f"{label}: return code {observation.return_code}")
+                op = observation.operational
+                name = status = op.status
+                raw_class = op.raw_class
+                rank, (lo, hi), error = op.rank, op.rank_interval, op.backward_error
+                quality = policy.quality_threshold
+                if observation.policy != policy.values():
+                    raise RuntimeError(f"{label}: policy mismatch")
+                if policy_name == "default" and name != legacy_status:
+                    raise RuntimeError(f"{label}: legacy/default status mismatch")
+            if name not in ("UNIQUE", "INFINITE", "INCONSISTENT", "UNDECIDABLE") or name != raw_class:
+                raise RuntimeError(f"{label}: invalid status {name}/{raw_class}")
+            if not 0 <= lo <= rank <= hi <= min(case.A.shape):
+                raise RuntimeError(f"{label}: invalid rank interval {lo}/{rank}/{hi}")
+            if name == "UNIQUE" and (rank != case.A.shape[1] or not 0 <= error <= quality):
+                raise RuntimeError(f"{label}: invalid UNIQUE evidence")
+            if name != "UNIQUE" and not math.isnan(error):
+                raise RuntimeError(f"{label}: unexpected solution quality")
+            # An admissible, validated UNDECIDABLE is a policy refusal.
+            # An API failure aborts qualification before publishing a report.
+            if name == "UNDECIDABLE":
+                refusals += 1
+            else:
+                point_answers += 1
             completed += 1
             counts[mode] += 1
             statuses[mode][status] += 1
@@ -148,6 +208,9 @@ def qualify(fixture_root: Path, repository: Path) -> QualificationSummary:
         expected_invocations=expected_invocations(len(cases)),
         attempted_invocations=attempted,
         completed_invocations=completed,
+        successful_invocations=point_answers,
+        expected_refusals=refusals,
+        unexpected_failures=attempted - point_answers - refusals - skipped,
         skipped_invocations=skipped,
         mode_counts=counts,
         mode_status_counts={mode: dict(counter) for mode, counter in statuses.items()},
@@ -190,7 +253,8 @@ def main() -> None:
     print(
         f"unique={summary.unique_case_count} expected={summary.expected_invocations} "
         f"attempted={summary.attempted_invocations} completed={summary.completed_invocations} "
-        f"skipped={summary.skipped_invocations} wall={summary.wall_seconds:.6f}s "
+        f"point_answers={summary.successful_invocations} refusals={summary.expected_refusals} "
+        f"failures={summary.unexpected_failures} skipped={summary.skipped_invocations} wall={summary.wall_seconds:.6f}s "
         f"peak_rss={summary.peak_rss_kib}KiB"
     )
 
