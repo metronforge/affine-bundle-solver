@@ -129,6 +129,33 @@ A nonzero execution return means that no valid requested candidate evidence
 was produced. In particular, invalid or non-finite input is an execution
 error, not `NOT_ESTABLISHED`.
 
+### Returning the batch route vector
+
+Use `bsolve_router_candidate_api(A,b,xt,m,n,seed,out,x,x_capacity)`
+to capture the exact vector used by the default batch route. It executes
+the router once with width 1, two validation passes, scale 2 and full
+mode off. It copies the vector before freeing route storage. A successful
+repair replaces the provisional vector. The legacy 11 metadata fields
+and their thresholds are unchanged. The optional reference `xt` affects
+only `RELX`. The separate `bsolve` interface still reconstructs its own
+least-squares candidate.
+
+Use caller-owned, disjoint outputs of 11 and at least `n` doubles,
+respectively, separate from all inputs. No storage is retained. Serialize
+calls under the legacy router contract. Check the return value before
+reading the vector.
+
+| Return | Outputs |
+|---|---|
+| `ABS_BATCH_INVALID` | Invalid required pointer, shape or capacity. Both outputs untouched. |
+| `ABS_BATCH_CANDIDATE` | Finite route vector for UNIQUE or INFINITE. Only deterministic UNIQUE carries the quality bound. |
+| `ABS_BATCH_NO_CANDIDATE` | Metadata remains available. The first n vector slots are NaNs for INCONSISTENT, UNDECIDABLE, FAIL or an unavailable finite vector. |
+
+A router resource refusal or nonfinite source produces FAIL. For a
+delayed check, preserve the same source and returned vector, then pass
+them to `abs_check_candidate` or `bs_certify_candidate`. No internal
+router bound enters either check.
+
 ### Candidate-based nearby certification
 
 `bs_certify_candidate(A,b,x,...)` attempts the established nearby unique,
@@ -136,6 +163,15 @@ infinite, and inconsistent profiles, using the supplied `x` in the
 candidate-dependent witnesses. It neither calls the router nor reconstructs
 `x` with a solver. Successful execution may still return an empty acceptance
 mask; operation success never fabricates certificate acceptance.
+
+The caller owns finite A, b and x for the duration of the call. Initialize
+the result with `bs_init_certificate_result`. The unique construction
+attaches a factorization to the given x. The infinite construction also
+needs a nonzero null direction. The inconsistency construction uses an
+independent left witness and is insensitive to the value of a valid x.
+Inspect per-type generator and verifier codes on success. Invalid input
+and allocation refusal return distinct errors. A failed candidate quality
+check can coexist with acceptance for a more distant system.
 
 The resulting finite eta values retain the existing meaning: independently
 verified upper bounds on the distance to an exact **nearby** system of the

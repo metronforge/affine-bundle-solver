@@ -3,6 +3,7 @@
 #include <affine_bundle/candidate_check.h>
 #include "router_diag_snapshot.h"
 #include <stdio.h>
+#include <math.h>
 
 static _Thread_local unsigned long long executions;
 static _Thread_local unsigned long long reconstructions;
@@ -63,7 +64,15 @@ int main(void)
         fputs("router failure did not return initialized diagnostic result\n",stderr);
         return 1;
     }
+    double meta[ABS_OUT_LEN], routed[2] = {42,42};
+    unsigned long long before = reconstructions;
+    if (bsolve_router_candidate_api(A,b,NULL,2,2,3,meta,routed,2) != ABS_BATCH_NO_CANDIDATE ||
+        executions != 4 || meta[ABS_OUT_STATUS] != ABS_STATUS_FAIL ||
+        !isnan(routed[0]) || !isnan(routed[1])) return 1;
     force_failure=0;
+    if (bsolve_router_candidate_api(A,b,NULL,2,2,3,meta,routed,2) != ABS_BATCH_CANDIDATE ||
+        executions != 5 || reconstructions != before || routed[0] != 2 || routed[1] != 3)
+        return 1;
     abs_test_grey_capacity_fixture(&fixture);
     if (fixture.grey_distinct_count != ABS_ROUTER_SNAPSHOT_GREY_CAP ||
         fixture.grey_total_events != 72 || fixture.grey_rows[0] != 7 ||
