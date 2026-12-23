@@ -32,6 +32,7 @@ import json
 import math
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -590,11 +591,24 @@ EXACT_CLAIMS = [
     # (battery, json path, expected value, where in the paper)
     ("pbt_equivalence_orbits", ["checks"], 8335,
      "Abstract; sec:results 'executes 8,335 checks'"),
-    ("pbt_equivalence_orbits",
-     ["failure_counts_by_severity", "known-representation"], 155,
-     "Abstract; sec:results '155 explicitly labelled ... affine-translation cases'"),
-    ("pbt_certificate_equivariance", ["checks"], 2271,
-     "Abstract; sec:results 'A second focused battery contains 2,271 ... checks'"),
+    ("pbt_equivalence_orbits", ["translation_summary", "cases"], 1000,
+     "sec:results translated inputs"),
+    ("pbt_equivalence_orbits", ["translation_summary", "original_disagreements"], 155,
+     "sec:results original-status comparison"),
+    ("pbt_equivalence_orbits", ["translation_summary", "categories"],
+     {"exact": 80, "changed_inconsistent": 48, "changed_compatible": 27},
+     "sec:results exact stored-data replay"),
+    ("pbt_equivalence_orbits", ["translation_summary", "stored_disagreements"], 128,
+     "sec:results unattributed stored mismatches"),
+    ("pbt_equivalence_orbits", ["failure_counts_by_severity"], {"unattributed": 128},
+     "sec:results no hard failures"),
+    ("pbt_certificate_equivariance", ["checks"], 2699,
+     "sec:results expanded certificate battery"),
+    ("pbt_certificate_equivariance", ["stats", "independent"], {
+        "unique": {"accepted": 150, "rejected": 62, "unsound": 0},
+        "infinite": {"accepted": 105, "rejected": 18, "unsound": 0},
+        "inconsistent": {"accepted": 70, "rejected": 23, "unsound": 0}},
+     "sec:results independent exact witness checks"),
 ]
 
 # Floating-point measurements.  These are NOT deterministic across platforms:
@@ -654,8 +668,11 @@ def run_battery(name: str) -> dict:
     script = TESTS / f"{name}.py"
     if not script.is_file():
         raise SystemExit(f"missing battery: {script}")
-    proc = subprocess.run([sys.executable, str(script), "--strict"],
-                          capture_output=True, text=True, cwd=str(ROOT))
+    # Historical qualification reports under results/ must survive a replay.
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run([sys.executable, str(script), "--strict", "--output",
+                               str(Path(tmp) / "replay.json")],
+                              capture_output=True, text=True, cwd=str(ROOT))
     if proc.returncode != 0:
         sys.stderr.write(proc.stdout)
         sys.stderr.write(proc.stderr)

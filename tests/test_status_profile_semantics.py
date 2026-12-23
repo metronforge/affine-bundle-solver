@@ -1,4 +1,6 @@
 import os
+import hashlib
+from fractions import Fraction
 import ctypes
 import math
 from pathlib import Path
@@ -56,12 +58,51 @@ def call(A, b, x):
     assert rc == 0
     return out
 
-# A fixed tall full-column-rank family.  The right-hand side is progressively
-# perturbed away from compatibility while A is unchanged.
+def exact_rank(matrix):
+    """Column elimination by exact pivots on the stored binary64 values."""
+    rows = [list(map(Fraction.from_float, map(float, r))) for r in matrix]
+    rank = 0
+    for j in range(matrix.shape[1]):
+        pivot = next((i for i in range(rank, len(rows)) if rows[i][j]), None)
+        if pivot is None:
+            continue
+        rows[rank], rows[pivot] = rows[pivot], rows[rank]
+        for i in range(rank + 1, len(rows)):
+            if rows[i][j]:
+                f = rows[i][j] / rows[rank][j]
+                rows[i] = [x-f*y for x, y in zip(rows[i], rows[rank])]
+        rank += 1
+    return rank
+
+
+def fixture(name, A, b, expected):
+    W = np.column_stack((A, b)).astype('<f8')
+    ranks = exact_rank(A), exact_rank(W)
+    print(f'{name} ranks={ranks} augmented_sha256={hashlib.sha256(W.tobytes()).hexdigest()}')
+    assert ranks in expected, ranks
+
+
+# Integer identity block and nonzero tail. All products and sums are exact.
+T = np.arange(40*8).reshape(40, 8) % 7 - 3
+Ai = arr(np.vstack((np.eye(8), T)))
+xi = arr(np.arange(1, 9))
+bi = Ai @ xi
+assert np.array_equal(bi, Ai.astype(np.int64) @ xi.astype(np.int64))
+fixture('integer-control', Ai, bi, [(8, 8)])
+control = call(Ai, bi, xi)
+assert control.accepted_status_mask & 1 and control.eta_unique < 1e-12
+
+
+# Numerical near-compatibility. Round the product once before adding any
+# deliberate perturbation to the last stored entry.
 rng = np.random.default_rng(3)
 A = arr(rng.standard_normal((48, 8)))
 x = arr(rng.standard_normal(8))
 b0 = arr(A @ x)
+fixture('rounded-product', A, b0, [(8, 8), (8, 9)])
+errors = [abs(sum(Fraction(float(a))*Fraction(float(t)) for a, t in zip(row, x))
+              - Fraction(float(v))) for row, v in zip(A, b0)]
+print(f'initial product max absolute error={float(max(errors)):.6e}')
 scale = max(1.0, np.linalg.norm(A[-1]))
 
 epsilons = [1e-12, 1e-9, 1e-6, 1e-3, 1e-1]
@@ -69,6 +110,7 @@ rows = []
 for eps in epsilons:
     b = b0.copy()
     b[-1] += eps * scale
+    fixture(f'last-row-{eps:g}', A, b, [(8, 9)])
     r = call(A, b, x)
     assert r.accepted_status_mask & 1
     assert r.accepted_status_mask & 4
@@ -90,25 +132,9 @@ uniq_ratio = [eu / eps for eps, eu, _ in rows]
 assert all(0.75 <= q <= 0.81 for q in uniq_ratio), uniq_ratio
 assert inc.max() < 1e-14, inc
 
-# Semantic attack: even the nearly compatible floating data admit a machine-
-# scale inconsistent proof object.  This does not violate soundness; it records
-# the topological degeneracy of distance to inconsistency for tall systems
-# (Proposition on status-set closure: d_inc = 0 for a tall compatible system).
-#
-# Candidate quality matters and is not a property of the data.  b0 = A @ x is
-# compatible, so y^T b0 vanishes for an exact left-null y; the verified
-# interval then legitimately straddles zero and the checker refuses.  A
-# candidate is accepted only when the rounding-level residual of y^T b0
-# exceeds the verifier's own error envelope.  Picking an arbitrary basis
-# direction is therefore a coin flip -- measured on one platform only 3 of the
-# 40 left-null basis vectors were accepted, and which 3 depends on the LAPACK
-# build.  That made this assertion environment-dependent.
-#
-# The generator instead aims: among unit vectors of the left null space,
-# |y^T b0| is maximised by the normalised projection of b0 onto that space.
-# This is the strongest available candidate and is deterministic.  The basis
-# directions are kept as a fallback.  The checker is unchanged throughout and
-# decides alone; the search only affects which candidates it is offered.
+# For exact compatibility the projection onto the exact left kernel is
+# zero and cannot be normalized. Here the product and QR are rounded.
+# Offer the numerical projection only when nonzero, then the basis columns.
 Q, _ = np.linalg.qr(A, mode='complete')
 Qn = Q[:, A.shape[1]:]
 src = np.sqrt(np.sum(A * A, axis=1) + b0 * b0)
@@ -135,23 +161,18 @@ def offer(A_, b_, y_raw):
     return rc, lo.value, hi.value, eta.value
 
 
+# An exact left-null vector for the integer control pairs to exactly zero.
+yi = np.zeros(len(bi))
+yi[:8], yi[8] = -Ai[8], 1
+assert not np.any(yi @ Ai) and yi @ bi == 0
+code, lower, upper, bound = offer(Ai, bi, yi)
+assert code != 0 and lower == upper == 0 and bound == math.inf
+
+
 # ---------------------------------------------------------------------------
-# Part one: the degenerate case, asserted one-sidedly.
-#
-# b0 = A @ x is COMPATIBLE, so y^T b0 vanishes for an exact left-null y and is
-# nonzero here only through rounding.  Whether the verified interval clears
-# zero is therefore a property of the machine's arithmetic and not of the
-# library: measured at 5.2e-15 of left-null projection on one platform, 4 of
-# 41 candidates were accepted; at 4.0e-15 on another, none were, and the
-# checker correctly refused because there is nothing to certify.
-#
-# Requiring an acceptance here would assert that rounding noise on this
-# machine exceeds the verifier's own error envelope, which is not a claim the
-# library makes.  What IS invariant, and is asserted, is one-sided: an
-# acceptance must carry a small radius.  A checker that certified a distant
-# system would fail this; a checker that refuses everything would pass it,
-# which is why part two exists.
-# ---------------------------------------------------------------------------
+# A refusal is legitimate if the interval includes zero. Availability
+# depends on both the stored RHS and the numerical proposal. The separate
+# positive control below protects against a checker that always refuses.
 accepted = 0
 best_eta = math.inf
 first_rc, first_lo, first_hi = None, None, None
@@ -209,11 +230,11 @@ assert e < 1e-6, (
 for eps, eu, ei in rows:
     print(f'eps={eps:.0e} eta_unique={eu:.3e} eta_inconsistent={ei:.3e}')
 if accepted:
-    print(f'compatible-adversarial eta_inconsistent={best_eta:.3e} '
+    print(f'rounded-product-adversarial eta_inconsistent={best_eta:.3e} '
           f'({accepted}/{len(candidates)} candidates accepted, '
           f'||P_null b0||={proj_norm:.2e})')
 else:
-    print(f'compatible-adversarial eta_inconsistent=not observed '
+    print(f'rounded-product-adversarial eta_inconsistent=not observed '
           f'(0/{len(candidates)} candidates accepted, '
           f'||P_null b0||={proj_norm:.2e}); the rounding-level residual did '
           f'not clear the verifier envelope on this platform')
@@ -238,6 +259,7 @@ A2 = arr(np.column_stack([
 ]))
 x2 = arr(np.array([1.0, 2.0, 0.0, 0.0, 0.0, 0.0]))
 b2 = arr(A2[:, 0] + 2.0 * A2[:, 1])
+fixture('integer-mirror', A2, b2, [(4, 4)])
 assert np.max(np.abs(A2 @ x2 - b2)) == 0.0
 r2 = call(A2, b2, x2)
 assert r2.accepted_status_mask == 7, (

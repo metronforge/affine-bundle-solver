@@ -115,6 +115,39 @@ def shadow_inconsistent(A,b,data):
     H=mpnorm(aty);er=H/abs(mpv(y[k]));src=mpnorm(list(A[k])+[b[k]])
     return mp.mpf('0') if src==0 and er==0 else (mp.inf if src==0 else er/src)
 
+def independent_checks(R):
+    from exact_certificate_cases import cases, encloses
+    stats = {}
+    for kind, name, data, required in cases():
+        # Keep every NumPy owner alive until the C call returns.
+        buffers = {k: arr(data[k]) for k in ('x', 'z', 'scale', 'lu', 'y') if k in data}
+        A, b = arr(data['A']), arr(data['b'])
+        m, n = A.shape
+        eta, lo, hi = ctypes.c_double(-1), ctypes.c_double(), ctypes.c_double()
+        args = (ptr(A), ptr(b), m, n)
+        if kind == 'unique':
+            idx, perm = (np.array(data[key], dtype=np.int32) for key in ('idx', 'perm'))
+            w = UniqueWitness(m, n, idx.ctypes.data_as(IP), ptr(buffers['scale']),
+                              perm.ctypes.data_as(IP), ptr(buffers['lu']), ptr(buffers['x']))
+            rc = VER.bs_verify_unique(*args, ctypes.byref(w), ctypes.byref(eta))
+        elif kind == 'infinite':
+            w = InfiniteWitness(n, ptr(buffers['x']), ptr(buffers['z']))
+            rc = VER.bs_verify_infinite(*args, ctypes.byref(w), ctypes.byref(eta))
+        else:
+            w = InconsistentWitness(m, ptr(buffers['y']), data['pivot'])
+            rc = VER.bs_verify_inconsistent(*args, ctypes.byref(w), ctypes.byref(lo),
+                                            ctypes.byref(hi), ctypes.byref(eta))
+        counts = stats.setdefault(kind, dict(accepted=0, rejected=0, unsound=0))
+        counts['rejected' if rc else 'accepted'] += 1
+        if rc:
+            ok = not required and eta.value == math.inf
+        else:
+            ok = encloses(kind, data, eta.value, (lo.value, hi.value))
+            counts['unsound'] += int(not ok)
+        R.check('exact_' + kind, ok, case=name, rc=rc, eta=eta.value)
+    R.stats['independent'] = stats
+
+
 def run(mode):
     rng=np.random.default_rng(20260813);R=Report();mp.mp.dps=100
     trials=1800 if mode=='full' else 270
@@ -207,6 +240,7 @@ def run(mode):
     R.stats['inconsistent_eta_median']=float(np.median(finite)) if finite else math.inf
     R.stats['shadow_ratio_min']=min(shadow_ratios) if shadow_ratios else math.nan
     R.stats['shadow_ratio_max']=max(shadow_ratios) if shadow_ratios else math.nan
+    independent_checks(R)
     return R
 
 def main():
