@@ -590,7 +590,7 @@ def audit_candidate_package(package_root, registry=None):
 EXACT_CLAIMS = [
     # (battery, json path, expected value, where in the paper)
     ("pbt_equivalence_orbits", ["checks"], 8335,
-     "Abstract; sec:results 'executes 8,335 checks'"),
+     "sec:results 'contains 8,335 property checks'"),
     ("pbt_equivalence_orbits", ["translation_summary", "cases"], 1000,
      "sec:results translated inputs"),
     ("pbt_equivalence_orbits", ["translation_summary", "original_disagreements"], 155,

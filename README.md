@@ -25,7 +25,7 @@ See the [clean build and audit instructions](proofs/README.md) and
 
 Theorem 4.2 proves a nearby-system guarantee over the reals given valid local
 bounds. The [verifier replay](reports/verifier-correction/README.md) records
-the v0.5.0 overflow correction, exact rational checks and remaining limits
+the post-v0.5.0 overflow correction, exact rational checks and remaining limits
 of the IEEE 754 implementation.
 The native library builds independently of Lean.
 
@@ -308,9 +308,10 @@ Deliberately narrow, and worth reading before citing:
 
 ## Status
 
-Research prototype. Scientific v2 is prepared as software release candidate
-`v0.5.0`; its version-specific Zenodo DOI will exist only after the Zenodo New
-Version publication step. The prior `v0.4.4` archive remains available for
+Research prototype. Scientific v2 was archived as [v0.5.0](https://doi.org/10.5281/zenodo.23091078)
+on 1 October 2026. That archive predates the [first corrected checker](https://github.com/metronforge/affine-bundle-solver/commit/a18712da78785769b759bf24eae3066cb513c46e).
+Use the [verified correction and tests](reports/verifier-correction/README.md)
+when reproducing the current manuscript. The prior `v0.4.4` archive remains available for
 historical reproduction. Issues and independent reproduction attempts are
 welcome — in particular, reports of the build failing either probe on a
 toolchain we have not tested.
@@ -340,5 +341,4 @@ preprint deposit for their terms.
 
 For the complete Affine Bundle Solver version history, use the
 [Zenodo concept DOI 10.5281/zenodo.22753772](https://doi.org/10.5281/zenodo.22753772).
-The v2 version-specific DOI is intentionally absent until Zenodo publishes the
-new version. Machine-readable metadata are in [CITATION.cff](CITATION.cff).
+For the archived v0.5.0 release, cite [10.5281/zenodo.23091078](https://doi.org/10.5281/zenodo.23091078). Machine-readable metadata are in [CITATION.cff](CITATION.cff).
