@@ -527,6 +527,13 @@ if(ABS_BUILD_TESTING)
     status_verifier OpenMP::OpenMP_C ${ABS_BLAS_LIBRARIES} ${ABS_ATOMIC_LIBRARY} m)
   add_test(NAME test_row_norm_range COMMAND abs_row_norm_range_test)
 
+  add_executable(abs_verifier_bounds_test tests/test_verifier_bounds.c)
+  target_compile_options(abs_verifier_bounds_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
+  target_include_directories(abs_verifier_bounds_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_options(abs_verifier_bounds_test PRIVATE ${ABS_INSTRUMENTATION})
+  target_link_libraries(abs_verifier_bounds_test PRIVATE OpenMP::OpenMP_C m)
+  add_test(NAME test_verifier_bounds COMMAND abs_verifier_bounds_test)
+
   add_executable(abs_range_rounding_test tests/test_range_rounding.c)
   target_compile_options(abs_range_rounding_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
   target_link_options(abs_range_rounding_test PRIVATE ${ABS_INSTRUMENTATION})
