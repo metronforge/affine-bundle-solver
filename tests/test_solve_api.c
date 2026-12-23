@@ -36,6 +36,7 @@ static int rank_evidence(const BSOperationalPolicyV1 *policy)
     const unsigned long long *counts = r.formation_guard_counters;
     if (r.operational_status != ABS_STATUS_UNIQUE ||
         r.operational_certainty != ABS_CERTAINTY_DETERMINISTIC ||
+        r.router_meta[ABS_OUT_RANK] != n || r.router_meta[ABS_OUT_FALLBACK] != 0 ||
         r.router_meta[ABS_OUT_RANK_LO] != n || r.router_meta[ABS_OUT_RANK_HI] != n ||
         counts[0] || counts[1] || counts[2]) {
         fprintf(stderr, "unexpected rank evidence on direct LU exit\n");
