@@ -1,0 +1,27 @@
+name: Provisioning measurements
+on:
+  pull_request:
+    paths: ['ci/provisioning/**', '.github/workflows/provisioning.yml']
+  push:
+    branches: [main]
+    paths: ['ci/provisioning/**', '.github/workflows/provisioning.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: measure / ubuntu-${{ matrix.release }}
+    runs-on: ubuntu-${{ matrix.release }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['22.04', '24.04']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compare base pull, package provisioning and local reuse
+        run: bash ci/provisioning/measure.sh '${{ matrix.release }}'
