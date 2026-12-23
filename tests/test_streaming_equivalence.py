@@ -24,6 +24,7 @@ import ctypes
 import os
 import sys
 import time
+from statistics import median
 from pathlib import Path
 from library_paths import library_path
 
@@ -63,7 +64,10 @@ def stream_classify(A, b):
     assert st, "abs_stream_create returned NULL"
     A = np.ascontiguousarray(A, dtype=np.float64)
     for i in range(m):
-        lib.abs_stream_insert(st, ptr(A[i]), float(b[i]))
+        rc = lib.abs_stream_insert(st, ptr(A[i]), float(b[i]))
+        if rc not in (-1, 0, 1, 2):
+            lib.abs_stream_destroy(st)
+            raise RuntimeError(f"row {i}: insert error {rc}")
     out = np.zeros(11)
     lib.abs_stream_status(st, ptr(out))
     seen = ctypes.c_longlong(0)
@@ -145,21 +149,41 @@ def main():
               f"{CLS.get(r_cls, '?'):>13s} {f'[{lo}, {hi}]':>12s} "
               f"{deferred:>9d}")
 
-    # Cost per insert must not depend on how many rows came before.
+    # Warm up to a fixed full rank. All timed rows belong to the same
+    # homogeneous system, so closure, deferral and allocation are failures.
     n = 32
     rng = np.random.default_rng(7)
     rows = np.ascontiguousarray(rng.standard_normal((4000, n)))
-    st = lib.abs_stream_create(n)
-    per_block = []
-    for block in range(4):
-        t0 = time.perf_counter()
-        for i in range(block * 1000, (block + 1) * 1000):
-            lib.abs_stream_insert(st, ptr(rows[i]), 1.0)
-        per_block.append(time.perf_counter() - t0)
-    lib.abs_stream_destroy(st)
+    pointers = [ptr(row) for row in rows]
+    blocks = [pointers[i:i+1000] for i in range(0, len(rows), 1000)]
+    clock = getattr(time, "thread_time_ns", time.process_time_ns)
+    samples = []
+    for trial in range(7):
+        st = lib.abs_stream_create(n)
+        if not st:
+            raise MemoryError("timing stream allocation failed")
+        try:
+            for row in np.eye(n):
+                if lib.abs_stream_insert(st, ptr(row), 0.0) != 1:
+                    raise RuntimeError("warmup failed to reach full rank")
+            elapsed = []
+            for block in blocks:
+                t0 = clock()
+                for row in block:
+                    if lib.abs_stream_insert(st, row, 0.0) != 0:
+                        raise RuntimeError("timed insertion did not absorb a row")
+                elapsed.append((clock() - t0) * 1e-9)
+            seen, deferred = ctypes.c_longlong(), ctypes.c_longlong()
+            lib.abs_stream_counts(st, ctypes.byref(seen), ctypes.byref(deferred))
+            if seen.value != n + len(rows) or deferred.value:
+                failures.append(f"trial {trial}: seen={seen.value}, deferred={deferred.value}")
+            samples.append(elapsed)
+        finally:
+            lib.abs_stream_destroy(st)
+    per_block = [median(column) for column in zip(*samples)]
 
     print()
-    print("  cost of 1000 inserts, by position in the stream: " +
+    print("  median CPU cost of 1000 live inserts, by position: " +
           ", ".join(f"{t*1e3:.1f} ms" for t in per_block))
     # Generous: a batch recompute would make the last block ~4x the first.
     if per_block[-1] > 2.5 * per_block[0] + 1e-3:

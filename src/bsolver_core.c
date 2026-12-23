@@ -53,7 +53,7 @@ static double dot(const double*a,const double*b,int n){ double s=0; for(int i=0;
    bit test as isfinite(x) and folding it under -ffinite-math-only. */
 static int finite_bits(double x){uint64_t u;memcpy(&u,&x,sizeof u);volatile uint64_t bits=u;return ((bits>>52)&0x7ffULL)!=0x7ffULL;}
 static double norm2(const double*a,int n){
-    double ss=dot(a,a,n); if(ss>0.0 && finite_bits(ss)) return sqrt(ss);
+    double ss=dot(a,a,n); if(ss>=DBL_MIN && finite_bits(ss)) return sqrt(ss);
     double scale=0.0,sumsq=1.0; for(int i=0;i<n;i++){double av=fabs(a[i]);if(av!=0.0){if(scale<av){double q=scale/av;sumsq=1.0+sumsq*q*q;scale=av;}else{double q=av/scale;sumsq+=q*q;}}} return scale==0.0?0.0:scale*sqrt(sumsq);
 }
 

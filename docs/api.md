@@ -81,6 +81,10 @@ versioned layout as `BSOperationalResultV1`, because the meanings are
 identical. A successful solve does **not** imply that candidate checking or
 nearby-system certification was performed.
 
+Both solve entry points check every DGELSY component before publishing the
+candidate. A nonfinite component gives `BS_SOLVE_NUMERICAL_FAILURE` and
+zeros the output vector. The operational diagnostics remain available.
+
 Most callers should use `bsolve`. It selects the documented router defaults:
 sketch width `1`, verification passes `2`, acceptance scale `2`, and
 deterministic seed `17`.
@@ -199,6 +203,20 @@ The **checker** is slow and trusted. It recomputes every bound from the source
 data under directed rounding and owns every radius it reports. It never reads
 a number the router produced.
 
+Strict evidence requires gradual underflow throughout the call. Each direct
+verifier and each UNIQUE worker checks its own control register before
+computing bounds. x86 FTZ or DAZ and AArch64 FZ, AH or FIZ prevent that
+thread from establishing evidence. Direct verification then returns a
+nonzero code and an infinite radius. On a flushing caller thread,
+`abs_check_candidate` and `bs_certify_candidate` return their respective
+numerical-failure codes and leave evidence unavailable. The application
+retains control of its floating-point mode.
+
+A verifier that cannot allocate scratch returns `BS_VERIFY_ALLOCATION_FAILURE`.
+This includes the permutation check and per-worker reconstruction buffers.
+`bs_certify_candidate` propagates the refusal as `BS_CERTIFY_ALLOCATION_FAILURE`
+and clears every partial profile, even if another witness succeeded.
+
 A change that lets a router output feed a certificate is a change to the
 soundness argument of the library, not an optimisation. This is the one
 invariant to preserve when modifying anything here.
@@ -237,6 +255,9 @@ information and must not be read.
 Read the operational interval in `out[ABS_OUT_RANK_LO]` and
 `out[ABS_OUT_RANK_HI]`. A grey rank decision can leave different endpoints.
 A failed quality test can leave the same rank at both ends.
+If mandatory source arbitration runs out of resources, the router reports
+`FAIL` and withholds the provisional prefix rank. Each new call clears the
+calling thread's diagnostics, including calls rejected at input validation.
 
 Before `v0.4.0` both mapped onto the value 4 in `out[0]` and the raw class had
 to be read from `out[9]`. The two fields now agree; `out[9]` is retained only
@@ -373,7 +394,14 @@ After the router finds its internal witness, the rowwise mixed-2-norm backward e
 berr = max over rows i of   |a_i . x - b_i| / ( |b_i| + ||a_i||_2 * ||x||_2 )
 ```
 
-is compared against `ABS_QUALITY_THRESHOLD`. Above it, the router does not
+is compared against `ABS_QUALITY_THRESHOLD`. A zero numerator and zero
+denominator contribute zero. Positive denominators retain their actual
+scale, including subnormal values. For extreme magnitudes the router
+uses normalized source QRCP and compares residuals and denominators in a
+common power-of-two frame. If individual products exceed binary64 range,
+cancellation alone cannot establish a usable witness.
+
+Above the threshold, the router does not
 return `UNIQUE`: it retries through the trusted source-QRCP backend, and if
 that still cannot produce an acceptable witness the status becomes
 `UNDECIDABLE`. So a `UNIQUE` that fails on quality is reported as a refusal to
@@ -511,8 +539,10 @@ is distinct and leaves the row retryable.
 
 Three properties worth knowing before designing around this:
 
-**Deferral is normal, not an error.** A deferred row lands inside the band
-between the two thresholds. The rank becomes the interval `[r, r + deferred]`
+**Deferral keeps the stream open.** A row can fall between the two rank
+thresholds or require an unrepresentable normalized right-hand side or
+solution update. In either case the stream counts one deferred row and
+retains the previous basis and candidate. The rank becomes the interval `[r, r + deferred]`
 capped at `n`, and the status becomes `UNDECIDABLE`. Both ends are sound: the
 inserted rows are a subset of the rows seen, so their rank is a lower bound,
 and `d` deferred rows can raise the rank by at most `d`.

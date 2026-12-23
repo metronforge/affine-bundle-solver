@@ -361,26 +361,47 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/affine-bundle-solver.pc
 
 if(ABS_BUILD_TESTING)
   add_executable(abs_candidate_certification_alloc_test
-    tests/test_candidate_certification_alloc.c src/certified_api.c
+    tests/test_candidate_certification_alloc.c src/certified_api.c src/status_certificate.c
     $<TARGET_OBJECTS:abs_router_obj>
     $<TARGET_OBJECTS:abs_formation_guard_obj>)
   target_compile_options(abs_candidate_certification_alloc_test PRIVATE
     ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
   target_compile_definitions(abs_candidate_certification_alloc_test PRIVATE
-    ${ABS_BLAS_DEFINES} ABS_TEST_CERTIFICATE_ALLOC ABS_TEST_INFINITE_FASTPATH_HOOK)
+    ${ABS_BLAS_DEFINES} ABS_TEST_CERTIFICATE_ALLOC ABS_TEST_VERIFIER_ALLOC ABS_TEST_INFINITE_FASTPATH_HOOK)
   target_include_directories(abs_candidate_certification_alloc_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_options(abs_candidate_certification_alloc_test PRIVATE ${ABS_INSTRUMENTATION})
   target_link_libraries(abs_candidate_certification_alloc_test PRIVATE
-    status_verifier OpenMP::OpenMP_C ${ABS_BLAS_LIBRARIES} ${ABS_ATOMIC_LIBRARY} m)
+    OpenMP::OpenMP_C ${ABS_BLAS_LIBRARIES} ${ABS_ATOMIC_LIBRARY} m)
   add_test(NAME test_candidate_certification_alloc COMMAND abs_candidate_certification_alloc_test)
 
   add_executable(abs_split_api_abi_test tests/test_split_api_abi.c)
-  target_compile_options(abs_split_api_abi_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
-  target_link_options(abs_split_api_abi_test PRIVATE ${ABS_INSTRUMENTATION})
-  target_link_libraries(abs_split_api_abi_test PRIVATE
-    certified_solver affine_bundle_solver status_verifier m)
+  add_executable(abs_abi_missing_symbol EXCLUDE_FROM_ALL tests/test_split_api_abi.c)
+  foreach(_abi_target abs_split_api_abi_test abs_abi_missing_symbol)
+    target_compile_options(${_abi_target} PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
+    target_link_options(${_abi_target} PRIVATE ${ABS_INSTRUMENTATION})
+    target_link_libraries(${_abi_target} PRIVATE
+      certified_solver affine_bundle_solver status_verifier m)
+    target_compile_definitions(${_abi_target} PRIVATE NDEBUG)
+  endforeach()
+  # The optimized consumer must still reference bsolve. Require the linker
+  # diagnostic for that specific missing symbol, not an arbitrary build error.
+  target_compile_definitions(abs_abi_missing_symbol PRIVATE bsolve=abs_missing_bsolve)
+  add_test(NAME test_release_missing_symbol
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target abs_abi_missing_symbol)
+  set_tests_properties(test_release_missing_symbol PROPERTIES RUN_SERIAL TRUE
+    PASS_REGULAR_EXPRESSION "undefined reference to .abs_missing_bsolve|undefined symbol: _?abs_missing_bsolve|_abs_missing_bsolve.?, referenced from")
   add_test(NAME test_split_api_abi COMMAND abs_split_api_abi_test)
+  add_test(NAME test_release_wrong_result COMMAND abs_split_api_abi_test --negative-control)
+  set_tests_properties(test_release_wrong_result PROPERTIES WILL_FAIL TRUE)
+
+  add_executable(abs_numerical_contracts_test tests/test_numerical_contracts.c)
+  target_compile_options(abs_numerical_contracts_test PRIVATE
+    ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
+  target_link_options(abs_numerical_contracts_test PRIVATE ${ABS_INSTRUMENTATION})
+  target_link_libraries(abs_numerical_contracts_test PRIVATE
+    certified_solver affine_bundle_solver status_verifier OpenMP::OpenMP_C m)
+  add_test(NAME test_numerical_contracts COMMAND abs_numerical_contracts_test)
 
   add_executable(abs_candidate_certification_test tests/test_candidate_certification.c)
   target_compile_options(abs_candidate_certification_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
@@ -439,6 +460,8 @@ if(ABS_BUILD_TESTING)
     certified_solver affine_bundle_solver status_verifier m)
   add_test(NAME test_certified_diag COMMAND abs_certified_diag_test)
   add_executable(abs_operational_policy_test tests/test_operational_policy.c)
+  target_compile_options(abs_operational_policy_test PRIVATE ${ABS_STRICT_FP_FLAGS} ${ABS_INSTRUMENTATION})
+  target_link_options(abs_operational_policy_test PRIVATE ${ABS_INSTRUMENTATION})
   target_link_libraries(abs_operational_policy_test PRIVATE certified_solver affine_bundle_solver m pthread)
   target_include_directories(abs_operational_policy_test PRIVATE include)
   add_test(NAME test_operational_policy COMMAND abs_operational_policy_test)

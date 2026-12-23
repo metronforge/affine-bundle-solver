@@ -1,5 +1,5 @@
 #include <affine_bundle/solve.h>
-#include <assert.h>
+#include "test_require.h"
 #include <stdio.h>
 
 static int injected_failure;
@@ -40,15 +40,15 @@ int main(void)
     double x[2] = {7.0, 8.0};
     BSSolveResultV1 result;
     bs_init_solve_result(&result);
-    assert(run(2, x, &result) == BS_SOLVE_ALLOCATION_FAILURE);
-    assert(x[0] == 0.0 && x[1] == 0.0);
-    assert(result.operational_status == ABS_STATUS_UNIQUE);
+    REQUIRE(run(2, x, &result) == BS_SOLVE_ALLOCATION_FAILURE);
+    REQUIRE(x[0] == 0.0 && x[1] == 0.0);
+    REQUIRE(result.operational_status == ABS_STATUS_UNIQUE);
 
     x[0] = 7.0; x[1] = 8.0;
     bs_init_solve_result(&result);
-    assert(run(3, x, &result) == BS_SOLVE_NUMERICAL_FAILURE);
-    assert(x[0] == 0.0 && x[1] == 0.0);
-    assert(result.operational_status == ABS_STATUS_UNIQUE);
+    REQUIRE(run(3, x, &result) == BS_SOLVE_NUMERICAL_FAILURE);
+    REQUIRE(x[0] == 0.0 && x[1] == 0.0);
+    REQUIRE(result.operational_status == ABS_STATUS_UNIQUE);
 
     BSSolveOptionsV1 options;
     BSOperationalPolicyV1 policy;
@@ -60,14 +60,14 @@ int main(void)
     options.seed = 19ULL;
     injected_failure = 0;
     bs_init_solve_result(&result);
-    assert(bsolve_ex((const double[]){1.0, 0.0, 0.0, 1.0},
+    REQUIRE(bsolve_ex((const double[]){1.0, 0.0, 0.0, 1.0},
                      (const double[]){1.0, 2.0}, 2, 2, &options, &policy,
                      x, &result) == BS_SOLVE_OK);
-    assert(captured_sketch_width == 3);
-    assert(captured_verification_passes == 4);
-    assert(captured_acceptance_scale == 5);
-    assert(captured_seed == 19ULL);
-    assert(captured_full == 0);
+    REQUIRE(captured_sketch_width == 3);
+    REQUIRE(captured_verification_passes == 4);
+    REQUIRE(captured_acceptance_scale == 5);
+    REQUIRE(captured_seed == 19ULL);
+    REQUIRE(captured_full == 0);
 
     puts("standalone solve injected failures: PASS");
     return 0;

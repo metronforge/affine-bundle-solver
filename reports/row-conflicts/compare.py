@@ -48,6 +48,17 @@ def controls():
     for scale in (1,h,-h):
         assert bounds([(1,0,1),(scale,scale,abs(scale))],
                       [Q(1,2)],[-1,1/scale]) == (Q(1,2),)*2
+    irregular = [(1,0,0,1), (1,1,1,1), (1,3,3,1)]
+    assert reference(irregular) == (0,0,set())
+    for sample in (irregular + [(1,5,7,1)], list(reversed(irregular + [(1,5,7,1)]))):
+        lo, hi, _ = reference(sample)
+        assert float(lo)-1e-12 <= independent(sample) <= float(hi)+1e-12
+    try:
+        reference(irregular + [irregular[0]])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("duplicate abscissa")
     # Full rank just before a rank drop. A small dual residual does
     # not justify a positive lower bound when the slope can grow.
     eps = Q(1,2**48)
@@ -65,10 +76,13 @@ def controls():
 
 
 def reference(rows):
+    u = [row[1] for row in rows]
+    if len(u) < 3 or len(set(u)) != len(u) or any(row[0] != 1 for row in rows):
+        raise ValueError('expected at least three distinct line abscissas')
     best, denom = -1, 1
     for i,j,k in combinations(range(len(rows)),3):
         ids = (i,j,k)
-        v = (j-k,k-i,i-j)
+        v = (u[j]-u[k],u[k]-u[i],u[i]-u[j])
         num = sum(rows[r][2]*z for r,z in zip(ids,v))
         den = sum(rows[r][3]*abs(z) for r,z in zip(ids,v))
         if abs(num)*denom > best*den:
@@ -81,8 +95,8 @@ def reference(rows):
     i,j,_ = ids
     p,q = [rows[r][2] - (1 if y[r]>0 else -1)*rows[r][3]*Q(best,denom)
            for r in (i,j)]
-    slope = (q-p)/(j-i)
-    lo,hi = bounds(rows,[p-i*slope,slope],y)
+    slope = (q-p)/(u[j]-u[i])
+    lo,hi = bounds(rows,[p-u[i]*slope,slope],y)
     return lo,hi,set(ids) if best else set()
 
 

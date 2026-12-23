@@ -50,11 +50,10 @@ enum {
                                compatible with it; state unchanged apart
                                from bookkeeping                            */
     ABS_INSERT_GROW   =  1, /* the row enlarged the row space              */
-    ABS_INSERT_DEFER  =  2, /* neither could be established.  The row is
-                               NOT in the state and the stream stays open;
-                               the rank becomes an interval and the status
-                               becomes UNDECIDABLE.  This is a normal
-                               outcome, not an error.                      */
+    ABS_INSERT_DEFER = 2,   /* unresolved rank or unrepresentable update.
+                               The basis and solution stay unchanged.
+                               The row counts as deferred, the stream stays
+                               open and the status becomes UNDECIDABLE.    */
     ABS_INSERT_CONTRA = -1, /* the row contradicts the accumulated system.
                                The stream is now CLOSED: further inserts
                                are rejected and the status stays
