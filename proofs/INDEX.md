@@ -1,8 +1,8 @@
 # Proof index
 
-[Reviewed manuscript at 1df77461](https://github.com/metronforge/affine-bundle-solver/blob/1df77461faf407320dab200d025fa846b2151502/paper.tex) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84)
+[Reviewed manuscript at 21e2b68f](https://github.com/metronforge/affine-bundle-solver/blob/21e2b68fc9cabf3f4a350105f571456ab7268026/paper.tex) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84)
 
-Manuscript SHA-256 `bfe8cde988ab00d71e62e3ae2b8c7aa93703f04289ee6c5560064164870ebf3d`
+Manuscript SHA-256 `e1cc149fa5d88bdc8d7b6f5bbb41b2f73426da95125dee35db5e74d54c58522d`
 
 The foundation uses finite row and column types, real scalars and Euclidean norms.
 It admits empty dimensions. Geometry uses any finite-dimensional real inner product space V,
@@ -31,12 +31,12 @@ The type key records the reviewed declaration and its elaborated signature for t
 | 2.1 | checked | `ABS.Bundle` | c238c0dad9fd | A real subspace R and a linear functional on R. Bundle.solutions imposes every pairing. | [#88](https://github.com/metronforge/affine-bundle-solver/issues/88) |
 | 2.2 | checked | `ABS.Bundle.coordinates` | 25c659202120 | In finite dimension, the functional equations, Pz = x and z − x ∈ Rᗮ are equivalent. See affine and minimum below. | [#88](https://github.com/metronforge/affine-bundle-solver/issues/88) |
 | 2.3 | checked | `ABS.State.atomic_insertion` | 9aafb1800e25 | Any state and any real equation, including a zero row. One step gives the exact intersection, with none representing the empty set. | [#89](https://github.com/metronforge/affine-bundle-solver/issues/89) |
-| 3.1 | pending | - | - | Manuscript reconciliation pending. The corrected fixed-prefix theorem is checked below under dyadic and constant. See the kernel counterexample. | [#97](https://github.com/metronforge/affine-bundle-solver/issues/97), [#73](https://github.com/metronforge/affine-bundle-solver/issues/73) |
+| 3.1 | checked | `ABS.State.ray_bounds` | 4e3c7acaf494 | Fixed prefix, exactly dependent next row, positive tolerance and positive canonical slope. See dyadic, constant, translated, transport and defect for the remaining cases. | [#97](https://github.com/metronforge/affine-bundle-solver/issues/97) |
 | 3.3 | checked | `ABS.Rank.envelope` | 94dd5727ba88 | Unit input and injective Q. The residual norm error for the computed span is bounded by the squared Gram operator norm and then by the squared Frobenius defect. Both interval endpoints follow. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
 | 3.4 | checked | `ABS.Rank.Evidence.source_rank` | 82189bf41f0a | Source traces, nonsingular R, verified formation, Gram, residual and inverse bounds as below. Strictly positive margin implies exact rank(A) ≥ r. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
-| 4.1 | pending | - | - | Signed row scaling by nonzero factors on the active support, with a usable pivot. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
-| 4.2 | pending | - | - | Nearby-status soundness for all three witness types given valid local outward enclosures. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
-| 4.3 | pending | - | - | Status infima at a compatible source with at least as many equations as unknowns and positive augmented row norms. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |
+| 4.1 | checked | `ABS.Scaling.equivariance` | 72c4254c4172 | Nonzero signed row factors, sign-adjusted proposal, same common normalization and a usable pivot on the active support. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
+| 4.2 | checked | `ABS.soundness` | f7ae8009304b | Each structurally valid typed witness with valid local enclosures gives a same-shape system of the declared status within its finite radius. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
+| 4.3 | checked | `ABS.System.closures` | a097b7b2308e | Compatible source with m ≥ n and positive augmented row norms. Rank below m gives zero inconsistent infimum. Rank below n gives all three zero infima. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |
 | 5.1 | checked | `ABS.Gaussian.screen_law` | 4500f01f360c | For fixed state and row with g = (I − P)a ≠ 0, the normalized squared signature under s independent standard Gaussian columns has law χ²(s). See the two-probe bound below. | [#102](https://github.com/metronforge/affine-bundle-solver/issues/102), [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
 | 5.2 | checked | `ABS.State.monotone_redundancy` | 2d9840f70cd9 | Every row true on the old solution set stays true if R ⊆ R⁺ and the new anchor satisfies all old equations. | [#98](https://github.com/metronforge/affine-bundle-solver/issues/98) |
 
@@ -50,9 +50,10 @@ residual ρ = β − ⟨a,x⟩ alone determines redundancy or contradiction. The
 
 [Translation](ABS/Translation.lean) uses a and β for the supplied scaled pair.
 The bounds also hold without unit length. For c = 2ᵉc₀ use K = |⟨a,c₀⟩| + ‖Pc₀‖.
-The reviewed text uses ‖c₀‖ for the transported point. The kernel example separates
-the tests. Keep 3.1 pending until [#73](https://github.com/metronforge/affine-bundle-solver/issues/73)
-updates the paper. Whole-run diagnostics belong to #74.
+The original transported-point slope used ‖c₀‖. See the kernel counterexample
+in [#73](https://github.com/metronforge/affine-bundle-solver/issues/73) and the
+[streaming control](../experiments/affine_translation_policy_gate.py). Whole-run
+attribution remains separate in [#74](https://github.com/metronforge/affine-bundle-solver/issues/74).
 [Screening](ABS/Screening.lean) treats deterministic columns only.
 
 | Key | Status | Declaration | Type key | Scope and hypotheses | Work |
@@ -149,3 +150,66 @@ probability follows for adaptive routing or pseudorandom production probes
 | exact-screen | checked | `ABS.Gaussian.two_probe_exact` | 313dae3f86dc | For two columns, τ ≥ 0 and g ≠ 0, the signature norm is at most τ with probability 1 − exp(−(τ/‖g‖)²/2). | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
 | two-probe | checked | `ABS.Gaussian.two_probe_bound` | 9d28cf5c31fa | For τ ≥ 0 and ‖g‖ ≥ γ > 0 the probability is at most 1 − exp(−τ²/(2γ²)), bounded above by τ²/(2γ²). | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
 | zero-threshold | checked | `ABS.Gaussian.zero_threshold` | fb14d309c54c | For g ≠ 0 the two-probe probability at τ = 0 is exactly zero. | [#103](https://github.com/metronforge/affine-bundle-solver/issues/103) |
+
+## Certificates and closure
+
+[Cost](ABS/Cost.lean) uses the supremum of row changes in the nonnegative
+extended reals and takes the infimum over systems of the original shape.
+[Primal](ABS/Primal.lean) uses a finite ordered column type for triangular
+factors. An embedding chooses distinct rows, a permutation is bijective and
+the factor diagonals are checked. Both primal constructions set every RHS
+entry from the candidate. The infinite construction supplies a sufficient
+bound in `Line.bounds` from the source residual and projection correction.
+
+[Dual](ABS/Dual.lean) permits a nonzero original contraction. The corrected
+system preserves the RHS. [Scaling](ABS/Scaling.lean) extends the normalized
+proposal by zero off its support. Equality of raw contractions uses the same
+common normalization on both sides.
+
+[Soundness](ABS/Soundness.lean) has no route or source-status hypothesis.
+The proof assumes valid real enclosures. Finiteness of the C outputs alone
+does not establish these premises. See the false-zero example and the IEEE 754
+obligations in [#69](https://github.com/metronforge/affine-bundle-solver/issues/69)
+and [#70](https://github.com/metronforge/affine-bundle-solver/issues/70).
+[CertificateExamples](ABS/CertificateExamples.lean) also checks duplicate
+indices, a zero pivot and intervals touching zero.
+
+[Closure](ABS/Closure.lean) uses an injective map between finite subspaces.
+An isometry is unnecessary because the parameter can be arbitrarily small.
+The common solution is projected off the kernel. For inconsistency the ray
+changes only the RHS. The classification of all closure points
+([#82](https://github.com/metronforge/affine-bundle-solver/issues/82)) is outside the proof.
+
+| Key | Status | Declaration | Type key | Scope and hypotheses | Work |
+|---|---|---|---|---|---|
+| cost | checked | `ABS.System.cost_le` | 8c32456ee71b | A nonnegative real bound is equivalent to all augmented changes being at most the bound times the source norm. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| frozen | checked | `ABS.System.frozen` | 501ba85b2f6c | Any finite cost freezes every zero source row. A changed zero row costs infinity. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| asymmetry | checked | `ABS.asymmetric` | 651f4b431065 | Doubling a nonzero vector costs 1 and reversing costs 1/2. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| attainment | checked | `ABS.System.attained` | 36ce3e2a7cdf | The source attains zero cost for its own status. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| empty-class | checked | `ABS.System.empty_target` | a7a486e475ed | An empty target class gives infinite infimum. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| wide | checked | `ABS.System.wide` | 993851d5f41c | If m < n uniqueness is impossible. The file also checks shape 1 by 2. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| infimum | checked | `ABS.System.zero_iff` | 364ba8eafe55 | Vanishing infimum iff every positive real tolerance admits a target below it. | [#90](https://github.com/metronforge/affine-bundle-solver/issues/90) |
+| lu | checked | `ABS.LU.invertible` | ce391c5badbf | Positive diagonal times a permutation of LU is invertible by triangular determinants and permutation sign. | [#91](https://github.com/metronforge/affine-bundle-solver/issues/91) |
+| selected | checked | `ABS.LU.selected` | 6d166006d1f2 | Selected coefficient rows equal the proposed block. | [#91](https://github.com/metronforge/affine-bundle-solver/issues/91) |
+| unselected | checked | `ABS.LU.unselected` | 9534756c8f46 | All remaining coefficients stay fixed. The RHS is recomputed globally. | [#91](https://github.com/metronforge/affine-bundle-solver/issues/91) |
+| lu-unique | checked | `ABS.LU.unique` | 3ce4823232ff | Restricting to the block forces every solution to equal the candidate. | [#91](https://github.com/metronforge/affine-bundle-solver/issues/91) |
+| local | checked | `ABS.RowBounds.bound` | 3cf0df2c8733 | Enclosures of coefficient and RHS changes and their Euclidean combination imply the global bound. | [#91](https://github.com/metronforge/affine-bundle-solver/issues/91) |
+| null | checked | `ABS.Line.kernel` | b25b05985920 | Removing each projection onto nonzero z annihilates z. | [#92](https://github.com/metronforge/affine-bundle-solver/issues/92) |
+| solutions | checked | `ABS.Line.solutions` | 4823640947e1 | The map t ↦ x + tz is injective and every image solves the constructed system. | [#92](https://github.com/metronforge/affine-bundle-solver/issues/92) |
+| coeff | checked | `ABS.Line.coeff` | 263efd2b487d | The change norm equals the absolute pairing divided by ‖z‖. | [#92](https://github.com/metronforge/affine-bundle-solver/issues/92) |
+| rhs | checked | `ABS.Line.rhs` | 11c7c0738427 | The RHS change is bounded by absolute residual plus coefficient change times ‖x‖. | [#92](https://github.com/metronforge/affine-bundle-solver/issues/92) |
+| false-zero | checked | `ABS.CertificateExamples.first_cost` | 6e7649763337 | Duplicate normals (1,0), RHS (0,1), z = (0,1) and x = (M,M) with M > 0 give first-row cost M and exclude a zero bound for this construction. | [#92](https://github.com/metronforge/affine-bundle-solver/issues/92) |
+| dual-pair | checked | `ABS.Pivot.Bounds.nonzero` | b8c98188a10a | An enclosing interval strictly on either side of zero proves a nonzero pairing. | [#93](https://github.com/metronforge/affine-bundle-solver/issues/93) |
+| cancel | checked | `ABS.Pivot.cancel` | dce40e7cce34 | The correction at pivot k with yₖ ≠ 0 kills the transpose contraction. | [#93](https://github.com/metronforge/affine-bundle-solver/issues/93) |
+| pivot-cost | checked | `ABS.Pivot.exact_cost` | 996fd6d98d33 | For a positive source pivot norm, cost equals the contraction norm divided by the product of the absolute pivot and source norm. | [#93](https://github.com/metronforge/affine-bundle-solver/issues/93) |
+| dual-bound | checked | `ABS.Pivot.Bounds.cost` | 4dd718a349ab | Verified numerator and denominator estimates imply the global cost bound by multiplication. | [#93](https://github.com/metronforge/affine-bundle-solver/issues/93) |
+| zero-pivot-row | checked | `ABS.Pivot.Bounds.frozen` | f75e0fa30336 | A frozen pivot row requires an already zero contraction. | [#93](https://github.com/metronforge/affine-bundle-solver/issues/93) |
+| status-bound | checked | `ABS.Accepted.distance_le` | 8e4c25bb8f59 | Each typed witness bounds its exact status infimum regardless of generator. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
+| profile | checked | `ABS.profile` | 1391384fb2bf | Each finite coordinate supplies its own nearby system. An unavailable coordinate requires no proof. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
+| instances | checked | `ABS.CertificateExamples.checked_cases` | df3f9c614390 | Instantiate all three types on a tall unique system, a zero system with a free direction and contradictory rows with an exact left-null vector. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
+| signed-row | checked | `ABS.Scaling.signed_row` | d11cfe0947e3 | Normalized augmented rows change by the row signs. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
+| representative | checked | `ABS.Scaling.common_factor` | 6c5b88504adf | A common nonzero multiplier scales the raw contractions and cancels from the radius. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
+| signed-example | checked | `ABS.CertificateExamples.signed_support` | 0b3d7873f102 | Factors −2 and 3 act on an active and an inactive row. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
+| approach | checked | `ABS.System.approach` | 3893241013b7 | A ray preserving frozen rows and attaining the class at positive parameters gives arbitrarily small costs. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |
+| left-support | checked | `ABS.System.inconsistent_along` | 0c8aadb14f64 | A nonzero left-null vector vanishing on zero rows suffices at a compatible source, without m ≥ n. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |
+| dense | checked | `ABS.System.unique_closure` | af64ba8fbc63 | For m ≥ n, positive augmented norms and a solution, inject the kernel into the orthogonal complement of the range and perturb coefficients while preserving the RHS. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |

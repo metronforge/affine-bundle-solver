@@ -22,6 +22,12 @@ SCREENING = (
     "columns covariance normal independent degenerate nonzero normalized joint "
     "entry statistic disk exact-screen two-probe zero-threshold"
 ).split()
+CERTIFICATES = (
+    "cost frozen asymmetry attainment empty-class wide infimum lu selected unselected "
+    "lu-unique local null solutions coeff rhs false-zero dual-pair cancel pivot-cost "
+    "dual-bound zero-pivot-row status-bound profile instances signed-row representative "
+    "signed-example approach left-support dense"
+).split()
 
 
 def inspect_build():
@@ -64,7 +70,7 @@ def type_key(key, name, declaration):
 
 
 def check_index(index, declarations, *, final=False):
-    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY + RANK + SCREENING), set(), [], set()
+    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY + RANK + SCREENING + CERTIFICATES), set(), [], set()
     for line in index.splitlines():
         if not line.startswith("| "):
             continue
@@ -97,6 +103,12 @@ def check_index(index, declarations, *, final=False):
     return pending
 
 
+def check_manuscript(index, source):
+    digest = hashlib.sha256(source).hexdigest()
+    if not re.search(rf"^Manuscript SHA-256 +`{digest}`$", index, re.M):
+        raise ValueError("the indexed manuscript differs from paper.tex")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--final", action="store_true", help="require complete manuscript coverage")
@@ -106,12 +118,11 @@ def main():
     index = (ROOT / "INDEX.md").read_text()
     pending = check_index(index, declarations, final=args.final)
     if args.final:
-        digest = hashlib.sha256((ROOT.parent / "paper.tex").read_bytes()).hexdigest()
-        if not re.search(rf"^Manuscript SHA-256 +`{digest}`$", index, re.M):
-            raise ValueError("the indexed manuscript differs from paper.tex")
+        check_manuscript(index, (ROOT.parent / "paper.tex").read_bytes())
     print(f"{len(modules)} modules, {len(BASIS)} foundation results, "
           f"{len(GEOMETRY)} geometry results, {len(RANK)} rank results, "
           f"{len(SCREENING)} screening results, "
+          f"{len(CERTIFICATES)} certificate and closure results, "
           f"{len(PAPER) - len(pending)}/{len(PAPER)} manuscript entries checked")
     if pending:
         print("pending:", ", ".join(pending))

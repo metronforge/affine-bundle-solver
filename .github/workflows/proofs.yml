@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'proofs/**'
+      - 'paper.tex'
       - '.github/workflows/proofs.yml'
   push:
     branches: [main]
     paths:
       - 'proofs/**'
+      - 'paper.tex'
       - '.github/workflows/proofs.yml'
   workflow_dispatch:
 
@@ -42,12 +44,12 @@ jobs:
           lake exe cache get \
             Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual \
             Mathlib.Analysis.SpecialFunctions.Log.Base Mathlib.Analysis.InnerProductSpace.Spectrum \
-            Mathlib.LinearAlgebra.Matrix.Rank \
+            Mathlib.LinearAlgebra.Matrix.Rank Mathlib.LinearAlgebra.Matrix.Block \
             Mathlib.Probability.Distributions.Gaussian.Real Mathlib.Analysis.SpecialFunctions.PolarCoord \
             Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
           lake build
           git diff --exit-code -- lean-toolchain lake-manifest.json
       - name: Check registered results, module coverage and transitive axioms
-        run: lake env python3 check/check.py
+        run: lake env python3 check/check.py --final
       - name: Exercise negative controls in temporary directories
         run: lake env python3 check/test_audit.py

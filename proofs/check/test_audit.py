@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from check import ROOT, check_index, check_modules, inspect_build
+from check import ROOT, check_index, check_manuscript, check_modules, inspect_build
 
 
 class AuditTests(unittest.TestCase):
@@ -59,10 +59,18 @@ class AuditTests(unittest.TestCase):
             check_index(without_zero, self.decls)
 
     def test_pending_policy(self):
-        pending = check_index(self.index, self.decls)
-        if pending:
-            with self.assertRaisesRegex(ValueError, "pending manuscript entries"):
-                check_index(self.index, self.decls, final=True)
+        # Exercise rejection even when every real entry is already checked.
+        original = next(row for row in self.index.splitlines() if row.startswith("| 4.2 |"))
+        pending = "| 4.2 | pending | - | - | Temporary gap | /issues/94 |"
+        incomplete = self.index.replace(original, pending)
+        self.assertIn("4.2", check_index(incomplete, self.decls))
+        with self.assertRaisesRegex(ValueError, "pending manuscript entries"):
+            check_index(incomplete, self.decls, final=True)
+
+    def test_changed_manuscript(self):
+        source = (ROOT.parent / "paper.tex").read_bytes()
+        with self.assertRaisesRegex(ValueError, "indexed manuscript differs"):
+            check_manuscript(self.index, source + b"changed")
 
 
 if __name__ == "__main__":
