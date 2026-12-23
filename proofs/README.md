@@ -17,6 +17,12 @@ probe updates. [Translation](ABS/Translation.lean) proves the corrected
 fixed-prefix bounds from [#73](https://github.com/metronforge/affine-bundle-solver/issues/73).
 The [index](INDEX.md) keeps manuscript 3.1 pending until the text agrees.
 
+[Operator](ABS/Operator.lean) defines the induced Euclidean and Frobenius norms.
+[TwoPass](ABS/TwoPass.lean) proves Lemma 3.3 for the computed column space.
+[Provenance](ABS/Provenance.lean) proves Theorem 3.4 for exact source rank
+given verified error bounds and a strict margin. [RankExamples](ABS/RankExamples.lean)
+includes a counterexample at zero margin.
+
 These results describe exact mathematics. Neither the operational classifier
 nor the floating-point checker is verified here. Building the C library has
 no Lean dependency.
@@ -29,7 +35,10 @@ or the exact Lean distribution in `lean-toolchain`. Start in the repository root
 ```sh
 cd proofs
 lean --version
-lake exe cache get Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual Mathlib.Analysis.SpecialFunctions.Log.Base
+lake exe cache get \
+  Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual \
+  Mathlib.Analysis.SpecialFunctions.Log.Base Mathlib.Analysis.InnerProductSpace.Spectrum \
+  Mathlib.LinearAlgebra.Matrix.Rank
 lake build
 lake env python3 check/check.py
 lake env python3 check/test_audit.py
@@ -61,7 +70,7 @@ change. A Lean upgrade also requires updating the matching archive digest in CI.
 ## What the audit checks
 
 The audit checks indexed signatures for the foundations, supporting geometry
-results and completed manuscript claims. It compares the local Lean sources against the modules imported by
+and rank results and completed manuscript claims. It compares the local Lean sources against the modules imported by
 `ABS` in the built environment. The audit script itself lives outside that
 library. It walks each project constant and its dependencies with Lean's
 `#print axioms` traversal, including private helpers. Only `propext`,

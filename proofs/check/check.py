@@ -13,6 +13,11 @@ GEOMETRY = (
     "riesz affine minimum single rank projector growth sequence bridge "
     "transport translated residual defect dyadic constant kernel extension probe signature update"
 ).split()
+RANK = (
+    "adjoint transpose frobenius row-errors gram composition perturbation norm-example "
+    "two-pass complement distance orthonormal column trace-error trace-bound independence "
+    "empty-selection full-example boundary"
+).split()
 
 
 def inspect_build():
@@ -55,7 +60,7 @@ def type_key(key, name, declaration):
 
 
 def check_index(index, declarations, *, final=False):
-    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY), set(), [], set()
+    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY + RANK), set(), [], set()
     for line in index.splitlines():
         if not line.startswith("| "):
             continue
@@ -101,7 +106,8 @@ def main():
         if not re.search(rf"^Manuscript SHA-256 +`{digest}`$", index, re.M):
             raise ValueError("the indexed manuscript differs from paper.tex")
     print(f"{len(modules)} modules, {len(BASIS)} foundation results, "
-          f"{len(GEOMETRY)} geometry results, {len(PAPER) - len(pending)}/{len(PAPER)} manuscript entries checked")
+          f"{len(GEOMETRY)} geometry results, {len(RANK)} rank results, "
+          f"{len(PAPER) - len(pending)}/{len(PAPER)} manuscript entries checked")
     if pending:
         print("pending:", ", ".join(pending))
 

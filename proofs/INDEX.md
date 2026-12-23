@@ -32,8 +32,8 @@ The type key records the reviewed declaration and its elaborated signature for t
 | 2.2 | checked | `ABS.Bundle.coordinates` | 25c659202120 | In finite dimension, the functional equations, Pz = x and z − x ∈ Rᗮ are equivalent. See affine and minimum below. | [#88](https://github.com/metronforge/affine-bundle-solver/issues/88) |
 | 2.3 | checked | `ABS.State.atomic_insertion` | 9aafb1800e25 | Any state and any real equation, including a zero row. One step gives the exact intersection, with none representing the empty set. | [#89](https://github.com/metronforge/affine-bundle-solver/issues/89) |
 | 3.1 | pending | - | - | Manuscript reconciliation pending. The corrected fixed-prefix theorem is checked below under dyadic and constant. See the kernel counterexample. | [#97](https://github.com/metronforge/affine-bundle-solver/issues/97), [#73](https://github.com/metronforge/affine-bundle-solver/issues/73) |
-| 3.3 | pending | - | - | Two-pass orthogonality defect. Unit row, full-column-rank basis matrix, Euclidean operator norm. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
-| 3.4 | pending | - | - | Source-rank lower bound. Verified trace, QR and inverse bounds with strict positive margin. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+| 3.3 | checked | `ABS.Rank.envelope` | 94dd5727ba88 | Unit input and injective Q. The residual norm error for the computed span is bounded by the squared Gram operator norm and then by the squared Frobenius defect. Both interval endpoints follow. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
+| 3.4 | checked | `ABS.Rank.Evidence.source_rank` | 82189bf41f0a | Source traces, nonsingular R, verified formation, Gram, residual and inverse bounds as below. Strictly positive margin implies exact rank(A) ≥ r. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
 | 4.1 | pending | - | - | Signed row scaling by nonzero factors on the active support, with a usable pivot. | [#95](https://github.com/metronforge/affine-bundle-solver/issues/95) |
 | 4.2 | pending | - | - | Nearby-status soundness for all three witness types given valid local outward enclosures. | [#94](https://github.com/metronforge/affine-bundle-solver/issues/94) |
 | 4.3 | pending | - | - | Status infima at a compatible source with at least as many equations as unknowns and positive augmented row norms. | [#96](https://github.com/metronforge/affine-bundle-solver/issues/96) |
@@ -77,3 +77,42 @@ updates the paper. Whole-run diagnostics belong to #74.
 | probe | checked | `ABS.State.probe_feasible` | 22e531daf5e1 | For every deterministic ξ, x + (I − P)ξ is feasible. | [#98](https://github.com/metronforge/affine-bundle-solver/issues/98) |
 | signature | checked | `ABS.State.probe_signature` | 8cb88ad9c4f2 | Any row a and deterministic ξ satisfy ⟨a,(I − P)ξ⟩ = ⟨(I − P)a,ξ⟩. This is the identity used in Lemma 5.1. | [#98](https://github.com/metronforge/affine-bundle-solver/issues/98) |
 | update | checked | `ABS.State.probe_update` | 8dc38e657b01 | For g ≠ 0 and q = g / ‖g‖ the updated tangent column is z − ⟨q,z⟩q, where z = (I − P)ξ. No probability assumptions. | [#98](https://github.com/metronforge/affine-bundle-solver/issues/98) |
+
+## Operator bounds and rank evidence
+
+[Operator](ABS/Operator.lean) uses `op A` between Euclidean spaces for every induced
+norm. [TwoPass](ABS/TwoPass.lean) uses P projecting onto the computed column space
+of Q. The envelope holds even without the paper's small Frobenius defect assumption.
+It excludes rounding in the two evaluations and supplies no source-rank conclusion.
+
+[Provenance](ABS/Provenance.lean) takes the selected rows K̂ and source traces K★
+in row(A), indexed by any finite selection type of size r. Each row error is
+bounded by εᵢ. The verified inputs also include K̂ᵀ = QR + F with invertible R,
+‖QᵀQ − I‖₂ ≤ η < 1, ‖F‖₂ ≤ φ and ‖R⁻¹‖₂ ≤ χ.
+Write ε_J = √(∑ εᵢ²) and margin = √(1 − η) − χ(φ + ε_J).
+The proof derives independence from a strictly positive margin.
+A relative numerical-rank cutoff needs additional separation evidence
+([#76](https://github.com/metronforge/affine-bundle-solver/issues/76)).
+[RankExamples](ABS/RankExamples.lean) checks the boundary and positive cases.
+
+| Key | Status | Declaration | Type key | Scope and hypotheses | Work |
+|---|---|---|---|---|---|
+| adjoint | checked | `ABS.Rank.op_transpose` | 8936230fed27 | For any real rectangular matrix, transposition represents the Euclidean adjoint. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| transpose | checked | `ABS.Rank.transpose_norm` | fe40b5b76c13 | Transpose preserves the induced operator norm. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| frobenius | checked | `ABS.Rank.op_le_frob` | eb554434d556 | The induced norm is bounded by the square root of the sum of squared entries. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| row-errors | checked | `ABS.Rank.row_bounds` | fb5a9e7d95b9 | Row norms bounded by εᵢ give Frobenius and both operator bounds at √(∑ εᵢ²). | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| gram | checked | `ABS.Rank.gram_lower` | 7d2f0ed5269b | If ‖QᵀQ − I‖₂ ≤ η < 1 then √(1 − η)‖v‖ ≤ ‖Qv‖ for every v. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| composition | checked | `ABS.Rank.compose_bound` | f4c2c0d579e5 | Verified operator bounds multiply under composition. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| perturbation | checked | `ABS.Rank.perturb_lower` | e29a6a2d30a0 | A lower factor b for U and ‖V − U‖₂ ≤ δ give factor b − δ for V. A positive factor implies injectivity by injective_of_lower. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| norm-example | checked | `ABS.Rank.Examples.distinct_norms` | df9c97c79c5e | The column (1, 1/2) has largest absolute entry 1 and operator norm greater than 1. | [#99](https://github.com/metronforge/affine-bundle-solver/issues/99) |
+| two-pass | checked | `ABS.Rank.two_pass_identity` | cc83a53ebbbc | For injective Q, ‖(I − QQᵀ)² − (I − P)‖₂ = ‖QᵀQ − I‖₂². No smallness assumption is needed. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
+| complement | checked | `ABS.Rank.on_complement` | 1187cf216ca6 | On the orthogonal complement of the computed range, both residual operators act as the identity. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
+| distance | checked | `ABS.Rank.computed_distance` | bda2a2487304 | The exact residual norm equals the infimum of distances to vectors in the computed range. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
+| orthonormal | checked | `ABS.Rank.orthonormal_columns` | cf7bb1cae4e5 | QᵀQ = I gives identical residual operators on all inputs. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
+| column | checked | `ABS.Rank.Examples.rank_one` | c7ffc2dc6b87 | The nonorthonormal column (1, 1/2) has rank one and two-pass operator error 1/16. | [#100](https://github.com/metronforge/affine-bundle-solver/issues/100) |
+| trace-error | checked | `ABS.Rank.Evidence.trace_error` | 325b3363d85e | The formation bounds imply ‖K★ᵀ − K̂ᵀ‖₂ ≤ ε_J. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+| trace-bound | checked | `ABS.Rank.Evidence.trace_lower` | 13ab28d60548 | For each v, ‖K★ᵀR⁻¹v‖ ≥ margin · ‖v‖. This bound itself requires no positive margin. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+| independence | checked | `ABS.Rank.Evidence.traces_independent` | c7d6341c03a3 | Positive margin implies injectivity of K★ᵀ, hence independence of the selected source traces. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+| empty-selection | checked | `ABS.Rank.empty_selection` | fdc3664dec3a | Selection size zero gives the vacuous bound for every A without any QR data. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+| full-example | checked | `ABS.Rank.Examples.exact_full_rank` | 6164176332b9 | Unit scalar source and exact stored row yield margin 1 and certify rank one. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
+| boundary | checked | `ABS.Rank.Examples.zero_margin` | 535d599373de | Unit stored row, zero source and trace, row error bound 1 and exact QR give margin zero and rank zero. | [#101](https://github.com/metronforge/affine-bundle-solver/issues/101) |
