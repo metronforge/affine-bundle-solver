@@ -23,6 +23,12 @@ The [index](INDEX.md) keeps manuscript 3.1 pending until the text agrees.
 given verified error bounds and a strict margin. [RankExamples](ABS/RankExamples.lean)
 includes a counterexample at zero margin.
 
+[Gaussian](ABS/Gaussian.lean), [ChiSquare](ABS/ChiSquare.lean) and
+[ProbeLaw](ABS/ProbeLaw.lean) prove Lemma 5.1 for a fixed nonzero tangent
+direction under independent standard Gaussian draws. The exact two-probe
+probability comes from integrating the joint density over a disk. The proof
+does not cover selection based on the same draw or the production generator.
+
 These results describe exact mathematics. Neither the operational classifier
 nor the floating-point checker is verified here. Building the C library has
 no Lean dependency.
@@ -38,7 +44,9 @@ lean --version
 lake exe cache get \
   Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual \
   Mathlib.Analysis.SpecialFunctions.Log.Base Mathlib.Analysis.InnerProductSpace.Spectrum \
-  Mathlib.LinearAlgebra.Matrix.Rank
+  Mathlib.LinearAlgebra.Matrix.Rank \
+  Mathlib.Probability.Distributions.Gaussian.Real Mathlib.Analysis.SpecialFunctions.PolarCoord \
+  Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 lake build
 lake env python3 check/check.py
 lake env python3 check/test_audit.py
@@ -69,9 +77,10 @@ change. A Lean upgrade also requires updating the matching archive digest in CI.
 
 ## What the audit checks
 
-The audit checks indexed signatures for the foundations, supporting geometry
-and rank results and completed manuscript claims. It compares the local Lean sources against the modules imported by
-`ABS` in the built environment. The audit script itself lives outside that
+The audit checks the signatures of completed manuscript claims and their indexed
+results in the foundations, geometry, rank and screening sections. It compares
+the local Lean sources against the modules imported by `ABS` in the built
+environment. The audit script itself lives outside that
 library. It walks each project constant and its dependencies with Lean's
 `#print axioms` traversal, including private helpers. Only `propext`,
 `Classical.choice` and `Quot.sound` are allowed. A project axiom or

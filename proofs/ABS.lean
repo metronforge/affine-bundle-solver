@@ -8,3 +8,6 @@ import ABS.Operator
 import ABS.TwoPass
 import ABS.Provenance
 import ABS.RankExamples
+import ABS.Gaussian
+import ABS.ChiSquare
+import ABS.ProbeLaw
