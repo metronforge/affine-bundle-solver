@@ -1,0 +1,66 @@
+# ABS proofs in Lean 4
+
+[Proof index](INDEX.md) · [Epic #84](https://github.com/metronforge/affine-bundle-solver/issues/84) · [Proof CI](../.github/workflows/proofs.yml)
+
+The project models rectangular real systems, including empty index types.
+[ABS/System.lean](ABS/System.lean) defines the solution set, Euclidean rows and
+the three exact statuses. Its trichotomy proof uses an injective real line
+through two distinct solutions. The inconsistency criterion uses the orthogonal
+complement of the range. [ABS/Examples.lean](ABS/Examples.lean) checks four
+small systems against these definitions.
+
+These results describe exact mathematics. Neither the operational classifier
+nor the floating-point checker is verified here. Building the C library has
+no Lean dependency.
+
+## Reproduce from a clean checkout
+
+Use Git, Python 3.10 or later, curl and [elan](https://github.com/leanprover/elan)
+or the exact Lean distribution in `lean-toolchain`. Start in the repository root.
+
+```sh
+cd proofs
+lean --version
+lake exe cache get Mathlib.Analysis.InnerProductSpace.PiL2
+lake build
+lake env python3 check/check.py
+lake env python3 check/test_audit.py
+git diff --exit-code -- lean-toolchain lake-manifest.json
+```
+
+The cache command fetches compiled dependencies for the imported Mathlib
+module. The default target builds `ABS.lean` and its imports. Keep the lockfile
+under version control. Run `lake update` only for an intentional dependency
+change. A Lean upgrade also requires updating the matching archive digest in CI.
+
+## Add a proof
+
+1. Add a module under `ABS/` in the `ABS` namespace. Import the smallest
+   suitable dependencies. Import the module directly or transitively from
+   `ABS.lean`. Extend the CI cache command if the new imports need more of Mathlib.
+2. Run `lake build` and compare the actual Lean statement with the cited
+   manuscript, including dimensions, quantifiers, conventions and hypotheses.
+   Keep unfinished entries pending in the index. No placeholder proof is needed.
+3. For a completed entry replace the dashes in the index with the fully qualified
+   declaration name and a provisional type key, and change the state to
+   `checked`. Run the audit. Review the reported signature and record its
+   observed key only after verifying the correspondence. The key binds the row,
+   declaration, kind and Lean type hash. It detects accidental drift. Human
+   review of the mathematical statement remains essential.
+4. Rerun the checks above. When updating the manuscript baseline, review the
+   references and record the source commit and SHA-256 of `paper.tex`.
+
+## What the audit checks
+
+The audit compares the local Lean sources against the modules imported by
+`ABS` in the built environment. The audit script itself lives outside that
+library. It walks each project constant and its dependencies with Lean's
+`#print axioms` traversal, including private helpers. Only `propext`,
+`Classical.choice` and `Quot.sound` are allowed. A project axiom or
+`sorryAx` from a placeholder fails the job. The negative controls use
+temporary files and check the actual rejection reasons.
+
+For [final review #104](https://github.com/metronforge/affine-bundle-solver/issues/104),
+run `lake env python3 check/check.py --final`. This also requires every
+manuscript entry to be checked and the current manuscript digest to match.
+It is expected to fail while the index contains pending results.
