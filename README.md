@@ -51,7 +51,7 @@ Operational outputs under the selected policy (legacy APIs use DEFAULT):
 | `UNIQUE` | full-column-rank compatibility under the policy |
 | `INFINITE` | rank-deficient compatibility under the policy |
 | `INCONSISTENT` | incompatibility under the policy |
-| `UNDECIDABLE` | data too close to a rank transition to decide; a **rank interval** `[r₋, r₊]` is returned instead of a point rank |
+| `UNDECIDABLE` | the policy withholds a point status and reports an operational **rank interval** `[r₋, r₊]` |
 | `FAIL` | resource failure (e.g. allocation); makes no claim about the data |
 
 `UNDECIDABLE` is the point of the design. A row near the rank boundary is not

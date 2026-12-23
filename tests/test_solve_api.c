@@ -22,10 +22,55 @@ static int solve_ex(const double *matrix, const double *rhs, int m, int n,
     return bsolve_ex(matrix, rhs, m, n, options, policy, x, result);
 }
 
+static int rank_evidence(const BSOperationalPolicyV1 *policy)
+{
+    enum { n = 48 };
+    double identity[n*n] = {0}, ones[n], x[n];
+    for (int i = 0; i < n; ++i) {
+        identity[i*n+i] = 1;
+        ones[i] = 1;
+    }
+    BSSolveResultV1 r;
+    bs_init_solve_result(&r);
+    if (solve(identity, ones, n, n, policy, x, &r) != BS_SOLVE_OK) return 1;
+    const unsigned long long *counts = r.formation_guard_counters;
+    if (r.operational_status != ABS_STATUS_UNIQUE ||
+        r.operational_certainty != ABS_CERTAINTY_DETERMINISTIC ||
+        r.router_meta[ABS_OUT_RANK] != n || r.router_meta[ABS_OUT_FALLBACK] != 0 ||
+        r.router_meta[ABS_OUT_RANK_LO] != n || r.router_meta[ABS_OUT_RANK_HI] != n ||
+        counts[0] || counts[1] || counts[2]) {
+        fprintf(stderr, "unexpected rank evidence on direct LU exit\n");
+        return 1;
+    }
+
+    /* Exact rank two, but the second direction is below the policy band.
+       Seed 11 sends the last two rows to one bucket with opposite signs.
+       Normalizing the tiny difference makes the core propose rank two. */
+    const double rows[] = {1,0, 1,0, 1,0, 1,0x1p-50};
+    BSSolveOptionsV1 options;
+    bs_default_solve_options(&options);
+    options.seed = 11;
+    bs_init_solve_result(&r);
+    if (solve_ex(rows, ones, 4, 2, &options, policy, x, &r) != BS_SOLVE_OK) return 1;
+    if (r.core_qr_rank != 2 || counts[0] != 1 || counts[1] != 1 || counts[2] != 0 ||
+        r.operational_status != ABS_STATUS_INFINITE ||
+        r.operational_certainty != ABS_CERTAINTY_DETERMINISTIC ||
+        r.router_meta[ABS_OUT_FALLBACK] != 1 || r.router_meta[ABS_OUT_RANK] != 1 ||
+        r.router_meta[ABS_OUT_RANK_LO] != 1 || r.router_meta[ABS_OUT_RANK_HI] != 1) {
+        fprintf(stderr, "core rank %d, counters %llu/%llu/%llu, interval [%g,%g]\n",
+                r.core_qr_rank, counts[0], counts[1], counts[2],
+                r.router_meta[ABS_OUT_RANK_LO], r.router_meta[ABS_OUT_RANK_HI]);
+        return 1;
+    }
+    puts("direct LU [48,48] and rejected compressed promotion [1,1]: PASS");
+    return 0;
+}
+
 int main(void)
 {
     BSOperationalPolicyV1 policy;
     bs_default_operational_policy(&policy);
+    if (rank_evidence(&policy)) return 1;
     BSSolveResultV1 result;
     bs_init_solve_result(&result);
     assert(result.struct_size == sizeof(result));

@@ -197,15 +197,10 @@ be collapsed by a caller writing `if (status >= 4) goto error;`.
 solution; the library is not saying otherwise. The rank fields carry no
 information and must not be read.
 
-`UNDECIDABLE` is a *result*. It says something specific and checked about the
-data: the distance from some direction to the accumulated row space could not
-be placed on either side of the decision band, so no point rank is defensible.
-In exchange the library returns a **rank interval** `[out[ABS_OUT_RANK_LO],
-out[ABS_OUT_RANK_HI]]`, which is more information than a point rank obtained
-by rounding a borderline quantity to whichever side it fell on.
-
-Treating the two alike discards the stronger of the two answers and keeps the
-weaker.
+`UNDECIDABLE` means that the numerical policy withheld a point status.
+Read the operational interval in `out[ABS_OUT_RANK_LO]` and
+`out[ABS_OUT_RANK_HI]`. A grey rank decision can leave different endpoints.
+A failed quality test can leave the same rank at both ends.
 
 Before `v0.4.0` both mapped onto the value 4 in `out[0]` and the raw class had
 to be read from `out[9]`. The two fields now agree; `out[9]` is retained only
@@ -215,14 +210,13 @@ so that callers written against the old behaviour keep working.
 
 `out[ABS_OUT_CERTAINTY]` reports how the status was reached:
 
-- `ABS_CERTAINTY_DETERMINISTIC` (1) — no randomised step was used.
+- `ABS_CERTAINTY_DETERMINISTIC` (1) — acceptance rests on deterministic checks. Random proposals can precede them.
 - `ABS_CERTAINTY_RANDOMISED` (2) — a randomised acceptance was used, and the
   rank interval widens to `[rank, min(m, n)]` to reflect it.
 - `ABS_CERTAINTY_NONE` (3) — `FAIL` or `UNDECIDABLE`.
 
-The widening is information, not a formality. A randomised `UNIQUE` at
-`[r, min(m,n)]` is a weaker claim than a deterministic `UNIQUE` at `[r, r]`,
-and the two are distinguishable without reading the source.
+A randomized rank-deficient acceptance leaves room for a missing
+direction. A later deterministic source check can resolve that uncertainty.
 
 ---
 
@@ -236,7 +230,7 @@ information only in the cases noted.
 | 0 | `ABS_OUT_STATUS` | always |
 | 1 | `ABS_OUT_CERTAINTY` | always |
 | 2 | `ABS_OUT_RANK` | point rank; meaningless on `FAIL`; on `UNDECIDABLE` the interval, not this field, is the answer |
-| 3, 4 | `ABS_OUT_RANK_LO`, `ABS_OUT_RANK_HI` | the supported rank interval; meaningless on `FAIL` |
+| 3, 4 | `ABS_OUT_RANK_LO`, `ABS_OUT_RANK_HI` | the operational rank interval under the selected policy, unavailable on `FAIL` |
 | 5 | `ABS_OUT_RELRES` | relative residual; `NaN` on `FAIL`/`UNDECIDABLE`. On `INCONSISTENT` it is a diagnostic, **not** a solution error — there is no solution |
 | 6 | `ABS_OUT_RELX` | error against the reference `xt`; `NaN` for `INCONSISTENT`, `FAIL`, `UNDECIDABLE` |
 | 7 | `ABS_OUT_SECONDS` | wall clock. Not reproducible. **Every build-to-build comparison must exclude this field** |
@@ -250,9 +244,10 @@ reference solution.
 On the legacy router APIs, `sp`, `qv` and `alpha` select sketch width, verification passes and
 acceptance scale; `(1, 2, 2)` is what the manuscript reports and what the
 test batteries use. The new `bsolve` applies those defaults internally, while
-`bsolve_ex` gives them descriptive names in `BSSolveOptionsV1`. `alpha`
-reaches only some of the routes, so changing it does not always change the
-answer.
+`bsolve_ex` gives them descriptive names in `BSSolveOptionsV1`. The field
+`acceptance_scale` supplies `alpha` in the global sketch size
+`max(1, min(m, alpha*(n+1)))`. Prefix-remainder and correction sketches
+use the current augmented defect `n+1-r` and the remaining row count.
 
 `full` is accepted and ignored by the legacy router APIs. It once selected a deterministic pass over
 the whole source system instead of the randomised closure check. Every route
@@ -302,10 +297,37 @@ is tested rather than assumed (`tests/test_threshold_contract.py`), because it
 is the difference between a threshold that means something about the data and
 one that means something about the units the data arrived in.
 
-The same two numbers count the router's own rank interval — the lower end
-counts diagonal magnitudes above the growth threshold, the upper end those at
-or above the dependence threshold. The four decades between them are the width
-of the library's declared ignorance.
+### Interpreting the operational rank interval
+
+The interval describes the numerical route under the selected policy.
+A lower bound on the exact rank of the stored source, a singular-value
+count at a chosen relative cutoff and these two fields answer different
+questions. For example, a small positive second diagonal can give exact
+rank two and only one singular value above a chosen cutoff.
+
+- Direct LU and full guarded prefixes can close on the source rows alone.
+  A successful direct LU exit can have zero formation checks.
+- A compressed rank is a proposal. Using rounded sketch, validation or
+  correction rows to promote rank requires verified formation and
+  factorization bounds. A failed check cannot authorize an increase.
+  The router can check closure at the existing rank, try a source
+  factorization or defer. Theorem 3.4 gives an exact source-rank lower
+  bound under its hypotheses. A numerical cutoff needs a separation bound.
+- On the normalized source QRCP path, count absolute diagonal entries
+  above the growth threshold and at least the dependence threshold for
+  the initial lower and upper endpoints. If the selected rows fail
+  verification the supported lower endpoint can shrink.
+- For an unresolved default result, the metadata prefer the available
+  source interval, then the core interval, then the reported rank twice.
+  Core SVD bands are separate from the source QRCP thresholds.
+  A deterministic point result reports its operational rank twice.
+  The randomized rule appears under [Certainty](#certainty).
+
+The three `formation_guard_counters` entries count guard checks,
+escalations and source QRCP calls during the operation. They describe
+execution. The separate witness verifier in Theorem 4.2 bounds the
+perturbation to a nearby system under valid arithmetic enclosures.
+See [the route controls](../reports/router-evidence.md).
 
 ### Quality decides whether `UNIQUE` keeps its witness
 

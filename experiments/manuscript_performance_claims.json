@@ -2,7 +2,7 @@
   "schema_version": 1,
   "manuscript": {
     "path": "paper.tex",
-    "sha256": "a79baa05a0857f2d08411502614d1f33a5b693c36903e099c9a05ef4f18bdb90"
+    "sha256": "9308eacc9c37099a0bbd685ccaa8f89bb25607e1ddc7afcbdc1f2fd688c163e6"
   },
   "candidate_artifact": {
     "source_sha": "67eef1fbda6f7486357cba200f01c9f355ac854a",

@@ -46,11 +46,9 @@ enum {
        information in this case. */
     ABS_STATUS_FAIL         = 4,
 
-    /* The data sits too close to a rank transition for a point answer.  This
-       IS a statement about the data, and a much stronger one than FAIL: a
-       rank INTERVAL [out[3], out[4]] is returned in place of a point rank.
-       Which interval, and how wide, is decided against
-       ABS_DEPENDENCE_THRESHOLD and ABS_GROWTH_THRESHOLD below. */
+    /* The policy withheld a point status. Read the operational interval
+       [out[3], out[4]]. Even a single supported rank may lack a witness
+       that passes the quality gate. */
     ABS_STATUS_UNDECIDABLE  = 5
 };
 
@@ -66,7 +64,7 @@ enum {
 
 /* Certainty, reported in out[1]. */
 enum {
-    ABS_CERTAINTY_DETERMINISTIC = 1, /* reached without a randomised step    */
+    ABS_CERTAINTY_DETERMINISTIC = 1, /* acceptance uses deterministic checks*/
     ABS_CERTAINTY_RANDOMISED    = 2, /* a randomised acceptance was used;
                                         out[3..4] widen to [rank, min(m,n)] */
     ABS_CERTAINTY_NONE          = 3  /* FAIL or UNDECIDABLE                  */
@@ -117,12 +115,12 @@ enum {
  * The distances are measured on ROW-NORMALISED data, so the thresholds are
  * scale-free: multiplying a row by a constant does not move it across them.
  *
- * They set more than the refusal band of one routine.  The router's own rank
- * interval is counted with exactly these two numbers -- the lower end counts
- * diagonal magnitudes above the growth threshold, the upper end those at or
- * above the dependence threshold -- so out[ABS_OUT_RANK_LO] and
- * out[ABS_OUT_RANK_HI] are statements relative to them.  The four decades
- * between the two are the width of the library's declared ignorance.
+ * Source QRCP initially counts diagonal magnitudes above the growth
+ * threshold and at least the dependence threshold for the two endpoints.
+ * A failed formation check can reduce the lower endpoint. The default
+ * router also has direct exits, separate core rank bands and randomized
+ * widening. This operational interval need not enclose the exact source
+ * rank or a singular-value count at a prescribed cutoff.
  *
  * What does NOT follow from their being public: they are not tolerances a
  * caller passes in, and changing them is a change of what a classification
@@ -188,7 +186,7 @@ double abs_quality_threshold(void);
  * out must have room for ABS_OUT_LEN doubles.
  *
  * sp, qv and alpha select the sketch width, the number of verification
- * passes and the acceptance threshold scale; (1, 2, 2) is what the
+ * passes and the global sketch size multiplier; (1, 2, 2) is what the
  * manuscript reports and what the batteries use.  seed drives the
  * randomised steps.  alpha reaches only some of the routes, so changing it
  * does not always change the answer.
