@@ -11,38 +11,35 @@
 % be pasted into a publisher template unchanged.
 
 \begin{abstract}
-We study a solver architecture for real linear equality systems
-\(Ax=b\), \(A\in\mathbb{R}^{m\times n}\), \(b\in\mathbb{R}^m\), without
-assuming consistency, full rank, or a unique solution. The state is an affine
-bundle in canonical coordinates \((P,x)\), where \(P\) projects onto the
-accepted normal space and \(x\) is the minimum-norm point satisfying the
-accepted constraints. For an incoming equality \(a^Tz=\beta\), the quantities
-\(g=(I-P)a\) and \(\rho=\beta-a^Tx\) give an exact insertion calculus:
-nonzero \(g\) grows the bundle by one normal direction, while zero \(g\)
-separates redundancy from contradiction.
+We study how a solver for real linear equality systems \(Ax=b\), with
+\(A\in\mathbb{R}^{m\times n}\), can classify a system quickly while
+providing independently checkable evidence for nearby alternatives.
+The source may be inconsistent, rank deficient, or underdetermined.
 
-In finite precision the fast router reports numerical status, epistemic
-strength, a route-dependent operational rank interval, and fixed-solution quality
-separately, and leaves rows near a rank transition unresolved rather than
-forcing a binary decision. Promoting rank from rounded compressed rows requires verified formation
-and factorization bounds. The resulting lower bound concerns exact source
-rank. Direct source routes have separate checks.
+An affine bundle records the orthogonal projector \(P\) onto the accepted
+normal space and the minimum-norm point \(x\) satisfying the accepted
+equations. For a new row \(a^Tz=\beta\), the innovation \(g=(I-P)a\)
+and residual \(\rho=\beta-a^Tx\) determine growth, redundancy, or
+contradiction. In exact arithmetic the complementary projector gives
+Huang's recurrence. In finite precision the router reports numerical
+status, certainty, a route-dependent operational rank interval, and
+fixed-solution quality separately. A near transition may remain unresolved.
+Promoting rank from rounded compressed rows requires verified formation
+and factorization bounds. These support a lower bound on exact source
+rank. A numerical cutoff requires separate evidence.
 
-Certification is path independent. Three compact proof-object types target
-exact uniqueness, exact consistency with nonuniqueness, and exact
-inconsistency, and a separate strict-arithmetic checker derives, rather than trusts, an
-outward bound \(\eta_S\) in a source-relative rowwise perturbation measure.
-With valid outward enclosures, acceptance implies a nearby real system of that exact
-type within \(\eta_S\). The audit API attempts all three types independently
-of the router and returns a router-independent profile
-\(\boldsymbol{\eta}=(\eta_{\rm uniq},\eta_{\rm inf},\eta_{\rm inc})\). These
-are existence upper bounds, not confidence scores: the exact status sets are
-not topologically separated, and at a compatible source with \(m\ge n\),
-rank below \(n\) and no zero augmented rows, all three infima vanish.
+An independent audit attempts three constructions for exact uniqueness,
+consistency with infinitely many solutions, and inconsistency of nearby
+real systems. A strict arithmetic checker derives each radius from
+the source and the proposed witness. Under valid outward enclosures
+with directed rounding and gradual underflow, each accepted radius
+bounds the source-relative rowwise perturbation needed for its target.
+The checker refuses unavailable bounds. Multiple targets may be accepted for the same source. Each requires its own witness.
 
-Two property batteries, of 8{,}335 and 2{,}699 checks, report no hard
-failure. Of 155 translation discrepancies, 27 agree with the stored status
-and 128 remain unattributed. The experiments support a restricted claim of practical viability
-for dense equality classification, not universal superiority over
-general-purpose numerical linear algebra.
+These upper bounds cannot determine the exact source status by their
+ordering. At a compatible source with \(m\ge n\), rank below \(n\),
+and no zero augmented rows, all three infima vanish. Only the source
+status attains zero cost. Property tests and exact rational witness
+reconstruction examine the implementation on dense systems. The
+performance comparisons apply to the tested inputs and platform.
 \end{abstract}

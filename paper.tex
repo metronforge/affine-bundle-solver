@@ -39,28 +39,33 @@
 \title{Affine-Bundle Solvers for General Linear Equality Systems:\\
 Independently Verifiable Nearby-Status Certificates and Information-Adaptive Routing}
 \author{Viktor Mikhalkin}
-\date{September 2026}
+\date{September 2026, revised December 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-We study a solver architecture for real linear equality systems
-\[
-Ax=b,\qquad A\in\R^{m\times n},\quad b\in\R^m,
-\]
-without assuming consistency, full rank, or a unique solution. The central state is an affine bundle
-\(\Bun=(R,\ell)\), equivalently its canonical coordinates \((P,x)\), where \(P\) is the orthogonal projector onto the accepted normal space and \(x\) is the minimum-norm point satisfying the accepted constraints. For an incoming equality \(a^Tz=\beta\),
-\[
-g=(I-P)a,\qquad \rho=\beta-a^Tx
-\]
-give an exact insertion calculus: a nonzero \(g\) grows the bundle by one normal direction, whereas a zero \(g\) separates redundancy from contradiction.
+How can a solver classify a real linear equality system with \(m\) rows and \(n\) unknowns quickly and
+provide independently checkable evidence for nearby systems of each
+possible status? We represent the accepted equations by an affine
+bundle. Its exact insertion rule recovers Huang's recurrence through
+the complementary projector. In finite precision the router reports
+numerical status, certainty, a route-dependent operational rank interval
+and fixed-solution quality separately. It can leave a rank transition
+unresolved. Verified formation and factorization bounds support exact
+rank lower bounds from rounded compressed rows. Numerical cutoffs
+require separate evidence.
 
-In finite precision the fast router separates numerical status, epistemic strength, a route-dependent operational rank interval, and fixed-solution quality. Rows near a rank transition remain unresolved rather than being forced into a binary decision. The solver acquires information adaptively through guarded direct solves, canonical prefix bundles, tangent probes, exact guarded insertion, compressed correction, held-out validation, and rank-aware fallback. For rank increases based on rounded compressed rows, we require verified formation and factorization bounds on the selected rows. They certify a lower bound on exact source rank. A numerical rank at a prescribed cutoff requires separate evidence. Direct source routes use their own numerical checks. Independent row evidence may be parallelized while information-changing bundle growth remains serialized.
-
-The principal certification result is path independent. Three compact proof-object types target exact uniqueness, exact consistency with nonuniqueness, and exact inconsistency. A separate strict arithmetic checker derives, rather than trusts, an outward upper bound \(\eta_S\) for a common source-relative rowwise perturbation measure. With valid outward enclosures, acceptance implies the existence of a nearby real system within \(\eta_S\) of the corresponding exact type. The audit API attempts all three types independently of the fast router and therefore returns a router-independent nearby-status profile \(\boldsymbol{\eta}=(\eta_{\rm uniq},\eta_{\rm inf},\eta_{\rm inc})\), with rejected coordinates reported as unavailable. These coordinates are existence upper bounds, not confidence scores: the exact status sets are not topologically separated, and at a compatible source with $m\ge n$, rank below $n$ and no zero augmented rows, all three infima vanish. The theorem therefore does not require a rounding-error proof for every internal routing branch, while the profile avoids letting that router decide which certified alternatives are visible.
-
-The 8,335-check orbit battery reports no hard failure under its stated criteria. Of 155 disagreements with the original status after translation, 27 agree with the exact status of the stored input and 128 remain unattributed. The 2,699 certificate checks include 428 independent witness tests. Exact rational reconstruction confirmed all 325 accepted bounds in this subset. The checker declined the remaining 103. A separate immutable laptop experiment supplies machine-scoped comparisons with DGELSY, DGESV, and LSMR. These experiments support practical viability for dense equality classification on the tested platform, not universal superiority over general-purpose numerical linear algebra.
+An independent audit attempts three constructions for nearby systems
+with a unique solution, infinitely many solutions or no solution.
+Under valid outward enclosures with directed rounding and gradual
+underflow, a strict checker bounds each accepted construction using
+a common source-relative rowwise perturbation measure. Ordering these
+upper bounds cannot identify the exact source status. For compatible
+data with \(m\ge n\), rank below \(n\) and no zero augmented rows,
+all three infima vanish, although only the source status attains zero.
+We evaluate the implementation with property tests, exact rational
+witness reconstruction and platform-specific dense benchmarks.
 \end{abstract}
 
 \section{Introduction}
@@ -1083,7 +1088,7 @@ dyadic row scaling, dependent-row
 extension, coordinate transformations, status-profile transformations, and a
 minimal cancellation counterexample. We replayed 1,000 translations in the original draw order. For $A=[I;C][I\ D]$ we checked the stored integer right-hand side against $b-Ac$ in arbitrary-precision integers. Compatibility is equivalent to $b_{\rm tail}=Cb_{\rm head}$ for the stored vector. Among 155 disagreements with the original status, 80 translations were exact, 48 changed the right-hand side but retained inconsistency, and 27 became compatible. In all 27 the solver correctly reported infinitely many solutions. We report the other 128 as unattributed discrepancies with the stored status. No individual execution is attributed to Proposition~\ref{prop:translation-threshold}.
 
-The focused battery ran 2,699 checks without a soundness failure. The original 2,271 include independent signed row scalings through $2^{\pm1000}$, global verifier scales from $2^{-1070}$ to $2^{1020}$, and 120 high-precision comparisons. The augmented battery varies witness and source magnitudes independently. It constructs each accepted target from exact binary64 rationals and compares squared row changes with squared bounds, including frozen zero rows. The accepted and rejected counts were 150 and 62 for uniqueness, 105 and 18 for infinitely many solutions, and 70 and 23 for inconsistency. All accepted radii enclosed their respective constructions.
+The focused battery ran 2,699 checks without a soundness failure. The original 2,271 include independent signed row scalings through $2^{\pm1000}$, global verifier scales from $2^{-1070}$ to $2^{1020}$, and 120 high-precision comparisons. The 428 additional checks vary witness and source magnitudes independently. The checker accepted 325 witnesses and declined 103. It constructs each accepted target from exact binary64 rationals and compares squared row changes with squared bounds, including frozen zero rows. The accepted and rejected counts were 150 and 62 for uniqueness, 105 and 18 for infinitely many solutions, and 70 and 23 for inconsistency. All accepted radii enclosed their respective constructions.
 
 In the two-row example of \cref{sec:statuscert}, setting $M$ to the largest finite binary64 number made the old checker multiply zero by an overflowing norm and lose the invalid result in a norm computation. The corrected checker rejects unavailable intermediate bounds before taking a maximum. Five false acceptances on the earlier build became explicit refusals. These checks supply implementation evidence under the tested arithmetic environment.
 
@@ -1213,15 +1218,21 @@ classification on an analytic rank-collapse example; no application timing
 claim is attached to them.
 
 \section*{Software availability}
-The public implementation and verification suite accompanying this manuscript
-are available in the GitHub repository
-\url{https://github.com/metronforge/affine-bundle-solver}. The immutable source
-archive for the prior \texttt{v0.4.4} release is deposited on Zenodo under
-\href{https://doi.org/10.5281/zenodo.22753773}{doi:10.5281/zenodo.22753773}.
-Scientific v2 is prepared as software release candidate \texttt{v0.5.0}; its
-version-specific Zenodo DOI is intentionally not stated here until the new
-Zenodo version is published. The existing version-history record is
-\href{https://doi.org/10.5281/zenodo.22753772}{doi:10.5281/zenodo.22753772}.
+The \href{https://github.com/metronforge/affine-bundle-solver}{source repository}
+contains the implementation, verification suite and manuscript.
+The archived release \texttt{v0.5.0} (1 October 2026) has version DOI
+\href{https://doi.org/10.5281/zenodo.23091078}{10.5281/zenodo.23091078}.
+The concept DOI
+\href{https://doi.org/10.5281/zenodo.22753772}{10.5281/zenodo.22753772}
+identifies the version history.
+
+The archive predates the correction for overflow in the infinite-solution
+checker. The first corrected source revision is
+\href{https://github.com/metronforge/affine-bundle-solver/commit/a18712da78785769b759bf24eae3066cb513c46e}{\texttt{a18712da}}.
+The \href{https://github.com/metronforge/affine-bundle-solver/blob/38010da84a64f9b40d8a281920ed1fee21b98b06/reports/verifier-correction/README.md}{verification report}
+records the counterexample, strict arithmetic probes and expanded tests.
+The corrected results in this manuscript require the later source.
+The historical archive is unchanged.
 
 \section*{Acknowledgments}
 The author thanks Ilya Scheblanov for suggesting the initial question of whether
