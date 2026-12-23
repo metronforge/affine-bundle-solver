@@ -1,8 +1,9 @@
-/* Compile the real verifier with only its rounding-restoration behavior
- * deliberately broken. This source is never included in installed libraries. */
+/* Deliberately break restoration only in the negative-control build. */
 #include <fenv.h>
-static int leak_nearest(int mode) {
-    return fesetround(mode == FE_TONEAREST ? FE_UPWARD : mode);
+static int leak_nearest(const fenv_t *env) {
+    int rc = fesetenv(env);
+    if (!rc && fegetround() == FE_TONEAREST) return fesetround(FE_UPWARD);
+    return rc;
 }
-#define fesetround leak_nearest
+#define fesetenv leak_nearest
 #include "../src/status_certificate.c"

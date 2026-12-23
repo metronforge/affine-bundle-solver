@@ -2,6 +2,9 @@
    unchanged: hooks exist only in this separately compiled test target. */
 #include <affine_bundle/certified_api.h>
 
+#include <affine_bundle/status_certificate.h>
+#include <fenv.h>
+#include <float.h>
 #include <stdio.h>
 #include <math.h>
 
@@ -75,6 +78,49 @@ static int run(const char *name, const double *A, const double *b, int m, int n,
     return 0;
 }
 
+/* A finite candidate whose norm cannot be enclosed by a finite double.
+   The first augmented row alone would cost DBL_MAX. */
+static int check_candidate_range(void)
+{
+    const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
+    const double A[] = {1,0, 1,0}, b[] = {0,1};
+    double z[] = {0,1};
+    int old = fegetround();
+    for (int i = 0; i < 4; ++i) {
+        if (fesetround(modes[i])) return 1;
+        for (int overflow = 0; overflow <= 1; ++overflow) {
+            double v = overflow ? DBL_MAX : 1.0, x[] = {v,v}, eta = -1;
+            BSInfiniteWitness w = {2,x,z};
+            int rc = bs_verify_infinite(A,b,2,2,&w,&eta);
+            if (fegetround() != modes[i] ||
+                (overflow ? (!rc || eta != INFINITY) : (rc || eta != 1.0))) {
+                fprintf(stderr,"direct mode=%d overflow=%d rc=%d eta=%g\n",
+                        modes[i],overflow,rc,eta);
+                return 1;
+            }
+            for (int force = 0; force <= 1; ++force) {
+                force_qrcp_reject = force;
+                for (int j = 0; j < 5; ++j) event_count[j] = 0;
+                BSCertificateResultV1 p;
+                bs_init_certificate_result(&p);
+                rc = bs_certify_candidate(A,b,x,2,2,&p);
+                if (rc || fegetround() != modes[i] || event_count[QRCP_VERIFY] != 1 ||
+                    event_count[DGESDD_VERIFY] != (force || overflow) ||
+                    p.nearby_status_mask != (overflow ? 4 : 6) ||
+                    !isfinite(p.eta_inconsistent) || p.eta_unique != INFINITY ||
+                    p.infinite_generator_code ||
+                    (overflow ? (!p.infinite_verifier_code || p.eta_infinite != INFINITY)
+                              : (p.infinite_verifier_code || p.eta_infinite != 1.0))) {
+                    fprintf(stderr,"profile mode=%d force=%d rc=%d mask=%d eta=%g\n",
+                            modes[i],force,rc,p.nearby_status_mask,p.eta_infinite);
+                    return 1;
+                }
+            }
+        }
+    }
+    return fesetround(old);
+}
+
 int main(void)
 {
     if(check_rotated_cluster())return 1;
@@ -91,6 +137,7 @@ int main(void)
     for (int i = 0; i < 5; ++i) event_count[i] = 0;
     force_qrcp_reject = 0;
     if (run("qrcp-unavailable", full_A, full_b, 2, 2, 0, 1)) return 1;
+    if (check_candidate_range()) return 1;
     puts("combined INFINITE QRCP -> strict verifier -> DGESDD fallback: PASS");
     return 0;
 }

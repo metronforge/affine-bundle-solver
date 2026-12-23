@@ -54,10 +54,12 @@ static int max_abs_exp_vec(const double *a, int n, double extra, int have_extra)
     int emax = FP_ILOGB0;
     for (int i = 0; i < n; ++i) {
         double q = fabs(a[i]);
+        if (!isfinite(q)) return INT_MAX;
         if (q > 0.0) { int e = ilogb(q); if (emax == FP_ILOGB0 || e > emax) emax = e; }
     }
     if (have_extra) {
         double q = fabs(extra);
+        if (!isfinite(q)) return INT_MAX;
         if (q > 0.0) { int e = ilogb(q); if (emax == FP_ILOGB0 || e > emax) emax = e; }
     }
     return emax;
@@ -65,13 +67,16 @@ static int max_abs_exp_vec(const double *a, int n, double extra, int have_extra)
 
 static double scaled_norm_dir(const double *a, int n, double extra, int have_extra, int mode) {
     int e = max_abs_exp_vec(a, n, extra, have_extra);
+    if (e == INT_MAX) return INFINITY; /* never skip NaN as if it were zero */
     if (e == FP_ILOGB0) return 0.0;
     volatile double ss = 0.0, r, p, root, out;
     fesetround(mode);
+    /* Scale magnitudes. A tiny negative component rounded upward toward
+       zero before squaring would not supply an upper bound. */
     for (int i = 0; i < n; ++i) {
-        r = scalbn(a[i], -e); p = r * r; ss = ss + p;
+        r = scalbn(fabs(a[i]), -e); p = r * r; ss = ss + p;
     }
-    if (have_extra) { r = scalbn(extra, -e); p = r * r; ss = ss + p; }
+    if (have_extra) { r = scalbn(fabs(extra), -e); p = r * r; ss = ss + p; }
     root = sqrt(ss);
     out = scalbn(root, e);
     return out;
@@ -153,14 +158,42 @@ static double positive_product_lower_frame(double a, double b, int E) {
     return q;
 }
 
+/* fmax can discard a NaN. Reject either invalid endpoint before comparing. */
+static double interval_abs_up(double lo, double hi) {
+    if (!isfinite(lo) || !isfinite(hi) || lo > hi) return INFINITY;
+    return fmax(fabs(lo), fabs(hi));
+}
+
+static double ratio_up(double num, double den) {
+    if (!isfinite(num) || !isfinite(den) || num < 0.0 || den < 0.0) return INFINITY;
+    if (den == 0.0) return num == 0.0 ? 0.0 : INFINITY;
+    fesetround(FE_UPWARD);
+    volatile double q = num / den;
+    return isfinite(q) ? q : INFINITY;
+}
+
 static double residual_abs_up(const double *a, double b,
                               const double *x, int n) {
     double lo, hi;
     volatile double rlo, rhi;
     dot_interval(a, x, n, &lo, &hi);
+    if (!isfinite(lo) || !isfinite(hi)) return INFINITY;
     fesetround(FE_DOWNWARD); rlo = lo - b;
     fesetround(FE_UPWARD);   rhi = hi - b;
-    return fmax(fabs((double)rlo), fabs((double)rhi));
+    return interval_abs_up(rlo, rhi);
+}
+
+/* Both primal constructions set the entire RHS from the candidate. */
+static double primal_row_up(const double *a, double b, const double *x, int n,
+                            double da, double xn) {
+    if (!isfinite(da) || !isfinite(xn)) return INFINITY;
+    double res = residual_abs_up(a, b, x, n);
+    if (!isfinite(res)) return INFINITY;
+    fesetround(FE_UPWARD);
+    volatile double db = res + da * xn;
+    if (!isfinite(db)) return INFINITY;
+    double pert = hypot_up(da, db);
+    return ratio_up(pert, norm_aug_lower(a, b, n));
 }
 
 static int valid_perm(const int *p, int n) {
@@ -236,7 +269,7 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
     if (!finite_vec(A, (size_t)m*n) || !finite_vec(b, (size_t)m) ||
         !finite_vec(w->x, (size_t)n) || !finite_vec(w->scale, (size_t)n) ||
         !finite_vec(w->packed_lu, (size_t)n*n)) return 2;
-    if (!valid_perm(w->perm, n)) return 3;
+    if (!w->perm || !valid_perm(w->perm, n)) return 3;
 
     int *pos = (int *)malloc((size_t)m * sizeof(int));
     if (!pos) return 4;
@@ -306,7 +339,7 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
                     fesetround(FE_UPWARD);
                     unique_row_pass(w->packed_lu, n, lr, w->scale[ks], arow, evec, ehi);
                     for (int j = 0; j < n; ++j) {
-                        evec[j] = fmax(fabs(elo[j]), fabs(ehi[j]));
+                        evec[j] = interval_abs_up(elo[j], ehi[j]);
                         if (!isfinite(elo[j]) || !isfinite(ehi[j]) || !isfinite(evec[j]))
                             row_finite = 0;
                     }
@@ -319,20 +352,7 @@ int bs_verify_unique(const double *A, const double *b, int m, int n,
 #endif
                     da_up = row_finite ? norm_up(evec, n) : INFINITY;
                 }
-                double res_up = residual_abs_up(A+(size_t)i*n, b[i], w->x, n);
-                if (isfinite(da_up) && isfinite(res_up)) {
-                    fesetround(FE_UPWARD);
-                    double db_up = res_up + da_up*xn_up;
-                    if (isfinite(db_up)) {
-                        double pert = hypot_up(da_up, db_up);
-                        double src = norm_aug_lower(A+(size_t)i*n, b[i], n);
-                        if (isfinite(pert) && isfinite(src)) {
-                            if (src == 0.0) q = pert == 0.0 ? 0.0 : INFINITY;
-                            else { fesetround(FE_UPWARD); q = pert / src; }
-                            if (!isfinite(q)) q = INFINITY;
-                        }
-                    }
-                }
+                q = primal_row_up(A+(size_t)i*n, b[i], w->x, n, da_up, xn_up);
             }
             row_eta[i] = q;
         }
@@ -354,26 +374,27 @@ int bs_verify_infinite(const double *A, const double *b, int m, int n,
     if (!A || !b || !w || !eta_up || m < 0 || n <= 0 || w->n != n) return 1;
     if (!finite_vec(A, (size_t)m*n) || !finite_vec(b, (size_t)m) ||
         !finite_vec(w->x, (size_t)n) || !finite_vec(w->z, (size_t)n)) return 2;
-    int old = fegetround();
+    fenv_t caller_env;
+    if (fegetenv(&caller_env)) return 4;
+    int rc = 4;
     double zn_lo = norm_lower(w->z, n);
-    if (!(zn_lo > 0.0)) { fesetround(old); return 3; }
+    if (!isfinite(zn_lo) || !(zn_lo > 0.0)) { rc = 3; goto done; }
     double xn_up = norm_up(w->x, n), best = 0.0;
+    if (!isfinite(xn_up)) goto done;
     for (int i = 0; i < m; ++i) {
-        double lo, hi; dot_interval(A+(size_t)i*n, w->z, n, &lo, &hi);
-        fesetround(FE_UPWARD);
-        double az_up = fmax(fabs(lo), fabs(hi));
-        double erow = az_up / zn_lo;
-        double res_up = residual_abs_up(A+(size_t)i*n, b[i], w->x, n);
-        double db_up = res_up + erow*xn_up;
-        double pert = hypot_up(erow, db_up);
-        double src = norm_aug_lower(A+(size_t)i*n, b[i], n);
-        double q;
-        if (src == 0.0) q = (pert == 0.0 ? 0.0 : INFINITY);
-        else { fesetround(FE_UPWARD); q = pert/src; }
+        const double *a = A+(size_t)i*n;
+        double lo, hi;
+        dot_interval(a, w->z, n, &lo, &hi);
+        double erow = ratio_up(interval_abs_up(lo, hi), zn_lo);
+        double q = primal_row_up(a, b[i], w->x, n, erow, xn_up);
+        if (!isfinite(q)) goto done;
         if (q > best) best = q;
     }
-    fesetround(old); *eta_up = best;
-    return isfinite(best) ? 0 : 4;
+    rc = 0;
+done:
+    if (fesetenv(&caller_env)) return 4;
+    if (!rc) *eta_up = best;
+    return rc;
 }
 
 int bs_verify_inconsistent(const double *A, const double *b, int m, int n,
@@ -385,31 +406,35 @@ int bs_verify_inconsistent(const double *A, const double *b, int m, int n,
     if (!finite_vec(A, (size_t)m*n) || !finite_vec(b, (size_t)m) || !finite_vec(w->y, (size_t)m)) return 2;
     int k = w->pivot_row;
     if (w->y[k] == 0.0) return 3;
-    int old = fegetround();
+    fenv_t caller_env;
+    if (fegetenv(&caller_env)) return 6;
 
     int E = common_product_exp(w->y, m, A, b, n);
-    if (E == INT_MIN) { fesetround(old); return 4; }
+    if (E == INT_MIN) { fesetenv(&caller_env); return 4; }
 
     /* Bounds are for 2^{-E} y^T b.  The positive power-of-two frame changes
        neither the sign proof nor the relative perturbation radius. */
     double lb, ub; dot_interval_frame(w->y, b, m, E, &lb, &ub);
     *ytb_lo = lb; *ytb_hi = ub;
-    if (!(lb > 0.0 || ub < 0.0)) { fesetround(old); return 4; }
+    if (!isfinite(lb) || !isfinite(ub) || lb > ub || !(lb > 0.0 || ub < 0.0)) {
+        fesetenv(&caller_env); return 4;
+    }
 
     double *col = (double *)malloc((size_t)m*sizeof(double));
     double *qvec = (double *)malloc((size_t)(n > 0 ? n : 1)*sizeof(double));
-    if (!col || !qvec) { free(col); free(qvec); fesetround(old); return 5; }
+    if (!col || !qvec) { free(col); free(qvec); fesetenv(&caller_env); return 5; }
     for (int j = 0; j < n; ++j) {
         for (int i = 0; i < m; ++i) col[i] = A[(size_t)i*n+j];
         double lo, hi; dot_interval_frame(col, w->y, m, E, &lo, &hi);
-        qvec[j] = fmax(fabs(lo), fabs(hi));
+        qvec[j] = interval_abs_up(lo, hi);
     }
     double Hs = norm_up(qvec, n); /* upper bound for 2^{-E} ||A^T y|| */
     double src = norm_aug_lower(A+(size_t)k*n, b[k], n);
-    double dens = positive_product_lower_frame(fabs(w->y[k]), src, E);
-    double q;
-    if (dens == 0.0) q = (Hs == 0.0 ? 0.0 : INFINITY);
-    else { fesetround(FE_UPWARD); q = Hs/dens; }
-    free(col); free(qvec); fesetround(old); *eta_up = q;
-    return isfinite(q) ? 0 : 6;
+    double dens = isfinite(src) ? positive_product_lower_frame(fabs(w->y[k]), src, E)
+                                : INFINITY;
+    double q = ratio_up(Hs, dens);
+    free(col); free(qvec);
+    if (fesetenv(&caller_env) || !isfinite(q)) return 6;
+    *eta_up = q;
+    return 0;
 }
