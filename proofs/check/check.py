@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required keys are independent of the editable progress table.
 PAPER = "2.1 2.2 2.3 3.1 3.3 3.4 4.1 4.2 4.3 5.1 5.2".split()
 BASIS = "zero rows pairing left-null unique difference line infinite inconsistent statuses".split()
+GEOMETRY = (
+    "riesz affine minimum single rank projector growth sequence bridge "
+    "transport translated residual defect dyadic constant kernel extension probe signature update"
+).split()
 
 
 def inspect_build():
@@ -51,7 +55,7 @@ def type_key(key, name, declaration):
 
 
 def check_index(index, declarations, *, final=False):
-    required, seen, pending, used = set(PAPER + BASIS), set(), [], set()
+    required, seen, pending, used = set(PAPER + BASIS + GEOMETRY), set(), [], set()
     for line in index.splitlines():
         if not line.startswith("| "):
             continue
@@ -97,7 +101,7 @@ def main():
         if not re.search(rf"^Manuscript SHA-256 +`{digest}`$", index, re.M):
             raise ValueError("the indexed manuscript differs from paper.tex")
     print(f"{len(modules)} modules, {len(BASIS)} foundation results, "
-          f"{len(PAPER) - len(pending)}/{len(PAPER)} manuscript entries checked")
+          f"{len(GEOMETRY)} geometry results, {len(PAPER) - len(pending)}/{len(PAPER)} manuscript entries checked")
     if pending:
         print("pending:", ", ".join(pending))
 

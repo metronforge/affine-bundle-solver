@@ -9,6 +9,14 @@ through two distinct solutions. The inconsistency criterion uses the orthogonal
 complement of the range. [ABS/Examples.lean](ABS/Examples.lean) checks four
 small systems against these definitions.
 
+[Bundle](ABS/Bundle.lean) and [Insertion](ABS/Insertion.lean) prove the canonical
+representation and exact insertion for any finite-dimensional real inner product
+space. A covering list of rows connects the result to the matrix solution set.
+[Screening](ABS/Screening.lean) proves monotone redundancy and deterministic
+probe updates. [Translation](ABS/Translation.lean) proves the corrected
+fixed-prefix bounds from [#73](https://github.com/metronforge/affine-bundle-solver/issues/73).
+The [index](INDEX.md) keeps manuscript 3.1 pending until the text agrees.
+
 These results describe exact mathematics. Neither the operational classifier
 nor the floating-point checker is verified here. Building the C library has
 no Lean dependency.
@@ -21,7 +29,7 @@ or the exact Lean distribution in `lean-toolchain`. Start in the repository root
 ```sh
 cd proofs
 lean --version
-lake exe cache get Mathlib.Analysis.InnerProductSpace.PiL2
+lake exe cache get Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.Dual Mathlib.Analysis.SpecialFunctions.Log.Base
 lake build
 lake env python3 check/check.py
 lake env python3 check/test_audit.py
@@ -29,7 +37,7 @@ git diff --exit-code -- lean-toolchain lake-manifest.json
 ```
 
 The cache command fetches compiled dependencies for the imported Mathlib
-module. The default target builds `ABS.lean` and its imports. Keep the lockfile
+modules. The default target builds `ABS.lean` and its imports. Keep the lockfile
 under version control. Run `lake update` only for an intentional dependency
 change. A Lean upgrade also requires updating the matching archive digest in CI.
 
@@ -52,7 +60,8 @@ change. A Lean upgrade also requires updating the matching archive digest in CI.
 
 ## What the audit checks
 
-The audit compares the local Lean sources against the modules imported by
+The audit checks indexed signatures for the foundations, supporting geometry
+results and completed manuscript claims. It compares the local Lean sources against the modules imported by
 `ABS` in the built environment. The audit script itself lives outside that
 library. It walks each project constant and its dependencies with Lean's
 `#print axioms` traversal, including private helpers. Only `propext`,
