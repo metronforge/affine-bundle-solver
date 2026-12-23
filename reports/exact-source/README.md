@@ -71,3 +71,15 @@ itself cost a full elimination. No latency claim follows from operation counts.
 outside the production ABI until an independent integer backend, input
 limits, serialization and failure policy have been qualified. The current
 eta profile remains a collection of nearby existence bounds.
+
+## Independent controls
+
+Run `python3 reports/exact-source/fixtures.py`. The small fixture oracle
+uses exact fractions and permutation expansion, with a dimension cap of
+four. It accepts trusted in-memory test values only. Its cases include a
+one-ulp change that changes rank, a one-ulp change that destroys consistency,
+a repeated pivot, a nonsingular subsystem with an inconsistent extra row,
+zero and false null witnesses, malformed and nonfinite data and a budget
+refusal. The smallest positive subnormal times 2^1074 equals one exactly,
+although that solution overflows binary64. Signed zero times any vector
+cannot equal even the smallest nonzero right-hand side.
