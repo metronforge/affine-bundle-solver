@@ -8,7 +8,7 @@ transformations that preserve the equality problem or change it predictably.
 Default mode writes a JSON report and returns success even when scientific
 counterexamples are found.  Use --strict to make hard property violations exit 1.
 """
-import argparse, ctypes, json, math, os
+import argparse, ctypes, hashlib, json, math, os
 from collections import Counter, defaultdict
 from pathlib import Path
 from library_paths import library_path
@@ -125,14 +125,83 @@ def hadamard(n):
 def hadamard_cols(A,x):
     H=hadamard(A.shape[1]);return arr(A@H),arr(H.T@x)
 def affine_shift(A,b,x,rng,exp=0):
-    c=rng.integers(-3,4,size=A.shape[1]).astype(np.float64);c=np.ldexp(c,exp)
-    return A,arr(b-A@c),arr(x-c)
+    draw = rng.integers(-3, 4, size=A.shape[1])
+    c = np.ldexp(draw.astype(np.float64), exp)
+    return A, arr(b-A@c), arr(x-c), draw.tolist()
+
+
+def integral(values):
+    if not np.all(np.isfinite(values) & (values == np.trunc(values))):
+        raise ValueError("integer-family oracle requires finite integral stored data")
+    return values.tolist()
+
+
+def translation_oracle(A, b, stored, rank, draw, exponent):
+    # Convert only after the integrality check. Python ints avoid int64 overflow.
+    rows = [list(map(int, row)) for row in integral(A)]
+    rhs = list(map(int, integral(b)))
+    actual = list(map(int, integral(stored)))
+    shift = [v << exponent for v in draw]
+    expected = [v - sum(a*c for a, c in zip(row, shift)) for row, v in zip(rows, rhs)]
+    # family() gives A=[I;C][I D], including rank zero.
+    compatible = all(actual[i] == sum(row[j]*actual[j] for j in range(rank))
+                     for i, row in enumerate(rows) if i >= rank)
+    status = (1 if rank == A.shape[1] else 2) if compatible else 3
+    category = ('exact' if expected == actual else
+                'changed_compatible' if compatible else 'changed_inconsistent')
+    return category, status
+
+
+def translation_controls():
+    # At 2^60 the separate +1 can disappear, whereas +256 survives.
+    A = arr([[1, 0], [1, 0], [1, 0]])
+    for e, gap, expected in [(30, 1, ('exact', 3)),
+                             (60, 256, ('changed_inconsistent', 3)),
+                             (60, 1, ('changed_compatible', 2))]:
+        b = arr([0, 1, gap])
+        stored = b - A @ arr([2.**e, 0])
+        if translation_oracle(A, b, stored, 1, [1, 0], e) != expected:
+            raise AssertionError(expected)
+
+
+def translated(R, group, t, A, b, x, rng, e, seed, status, rank):
+    At, bt, xt, draw = affine_shift(A, b, x, rng, e)
+    category, actual = translation_oracle(A, b, bt, rank, draw, e)
+    if category == 'exact' and actual != status:
+        raise AssertionError('exact translation changed the algebraic status')
+    q = router(At, bt, xt, seed)
+    key = f'{group}-{t}-{e}'
+    digest = hashlib.sha256(At.astype('<f8').tobytes() + bt.astype('<f8').tobytes())
+    record = dict(id=key, seed=seed, exponent=e, draw=draw, sha256=digest.hexdigest(),
+                  shape=list(A.shape), rank=rank, original=status, stored=actual,
+                  returned=q['status'], category=category)
+    R.translations.append(record)
+    # A changed representation is never an equivalence assertion. Keep
+    # small exact shifts as hard checks and track the large-shift stress
+    # discrepancies against the stored system without assigning a cause.
+    prop = (f'affine_translation_2^{e}' if group == 'orbit'
+            else 'inconsistent_affine_translation_sweep')
+    severity = 'hard' if category == 'exact' and e < 20 else 'unattributed'
+    R.check(prop, exact_status_ok(q, actual, rank), severity, case=key,
+            category=category, expected=actual, got=q)
+
+
+def translation_summary(records):
+    differences = [r for r in records if r['returned'] != r['original']]
+    return dict(cases=len(records), original_disagreements=len(differences),
+                categories=dict(Counter(r['category'] for r in differences)),
+                stored_disagreements=sum(r['returned'] != r['stored'] for r in records),
+                by_exponent={str(e): dict(Counter(r['category'] for r in differences
+                                                  if r['exponent'] == e))
+                             for e in sorted({r['exponent'] for r in differences})})
+
+
 def direct_sum(A1,b1,x1,A2,b2,x2):
     m1,n1=A1.shape;m2,n2=A2.shape;A=np.zeros((m1+m2,n1+n2));A[:m1,:n1]=A1;A[m1:,n1:]=A2
     return arr(A),arr(np.r_[b1,b2]),arr(np.r_[x1,x2])
 
 class Report:
-    def __init__(self): self.counts=Counter();self.failures=[];self.notes=[]
+    def __init__(self): self.counts=Counter();self.failures=[];self.notes=[];self.translations=[]
     def check(self,prop,ok,severity='hard',**ctx):
         self.counts[prop]+=1
         if not ok:
@@ -141,13 +210,15 @@ class Report:
         sev=Counter(f['severity'] for f in self.failures); props=Counter(f['property'] for f in self.failures)
         return {'checks':sum(self.counts.values()),'property_counts':dict(self.counts),
                 'failure_counts_by_severity':dict(sev),'failure_counts_by_property':dict(props),
-                'failures':self.failures[:200],'notes':self.notes}
+                'translation_summary':translation_summary(self.translations),
+                'translations':self.translations, 'failures':self.failures[:200],'notes':self.notes}
 
 def exact_status_ok(q,status,rank):
     if q['status']!=status: return False
     return status==3 or q['rank']==rank or (q['lo']<=rank<=q['hi'])
 
 def run(mode='full'):
+    translation_controls()
     rng=np.random.default_rng(20260812);R=Report()
     trials=180 if mode=='full' else 45
     dims=[1,2,3,4,8,16,31,47,48,49,64,96]
@@ -189,9 +260,7 @@ def run(mode='full'):
                 R.check(name+'_rank_interval',q['lo']<=rank<=q['hi'],'hard',t=t,m=m,n=n,status=status,rank=rank,sep=sep,got=q)
         # Moderate affine translations: exact-equivalence stress, but representation metric is not invariant.
         for e in (0,10,20,30):
-            At,bt,xt=affine_shift(A,b,x,rng,e);q=router(At,bt,xt,1000+t)
-            sev='known-representation' if e>=20 else 'hard'
-            R.check(f'affine_translation_2^{e}', exact_status_ok(q,status,rank),sev,t=t,m=m,n=n,status=status,rank=rank,got=q)
+            translated(R, 'orbit', t, A, b, x, rng, e, 1000+t, status, rank)
 
     # 2) Predictable structural metamorphisms.
     structural=120 if mode=='full' else 30
@@ -256,12 +325,11 @@ def run(mode='full'):
         Ag,bg=global_pow2(A,b,e);c=certified(Ag,bg,x,777);ok=math.isfinite(c['eta_unique']) and c['eta_unique']<1e-10
         R.check('certificate_extreme_global_scaling',ok,'range-robustness',exp=e,value=c['eta_unique'],mask=c['mask'],codes=c['codes'])
 
-    # 7) Exact-inconsistent coordinate translation sweep (known representation sensitivity).
+    # 7) Translate an inconsistent source. The stored RHS may regain compatibility.
     for t in range(40 if mode=='full' else 10):
         A,b,x=family(12,4,3,3,rng,delta=1.0)
         for e in (0,10,20,30,40,50,60):
-            At,bt,xt=affine_shift(A,b,x,rng,e);q=router(At,bt,xt,7000+t)
-            R.check('inconsistent_affine_translation_sweep',q['status']==3,'known-representation',t=t,exp=e,got=q)
+            translated(R, 'sweep', t, A, b, x, rng, e, 7000+t, 3, 3)
 
     # 8) Fixed minimal shrunk counterexample: source direct scan vs router vs trusted audit.
     A=np.array([[-8.,20.],[6.,-15.],[-10.,25.],[-6.,15.]])
@@ -274,7 +342,7 @@ def run(mode='full'):
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--mode',choices=['quick','full'],default='full');ap.add_argument('--strict',action='store_true');ap.add_argument('--output',default=str(ROOT/'results/pbt_equivalence_report.json'));args=ap.parse_args()
     R=run(args.mode);report=R.compact();Path(args.output).write_text(json.dumps(report,indent=2,allow_nan=True)+'\n')
-    print(json.dumps({k:report[k] for k in ['checks','failure_counts_by_severity','failure_counts_by_property']},indent=2))
+    print(json.dumps({k:report[k] for k in ['checks','translation_summary','failure_counts_by_severity','failure_counts_by_property']},indent=2))
     hard=report['failure_counts_by_severity'].get('hard',0)
     if args.strict and hard:return 1
     return 0
